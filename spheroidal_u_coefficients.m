@@ -78,35 +78,46 @@ if abs(c)~=0
     ev0=ev0(sorted_index,:);
     u=u(:,sorted_index);
     
-    uold=u.';
-    uold=uold./sqrt(sum(uold.^2,2));
+    if nargout>4
+        uold=u.';
+        uold=uold./sqrt(sum(uold.^2,2));
+    end
     
     % now refine the elements, must be done in MATLAB (but not octave) because
     % it uses an approximate method to find eigenvectors which produces LARGE
     % errors in integrals, etc. tested in R2020b.
-    u_rat_down=zeros(1,size(u,2)-1);
-    u_rat_up=zeros(1,size(u,2)-1);
-    for ii=1:length(u_rat_down)
-        u_rat_down(ii)=spheroidal_continued_fractions(isProlate,c,m,eigenvalues(ii),n(end))./sqrt(((m-n(end)).*(1+m-n(end)).*(1+2.*n(end)))./((-1+m+n(end)).*(m+n(end)).*(-3+2.*n(end))));
-        %     pause
-        u_rat_up(ii)=sqrt(((-2+m-n(1)).*(-1+m-n(1)).*(5+2.*n(1)))./((1+m+n(1)).*(2+m+n(1)).*(1+2.*n(1)))).*neg_spheroidal_continued_fractions(isProlate,c,m,eigenvalues(ii+1),-n(1)+2*m);
-        %     pause
-    end
+    % The boundary ratios come from continued fractions, one per eigenvalue.
+    u_rat_down=spheroidal_continued_fractions(isProlate,c,m,eigenvalues(1:end-1),n(end))./sqrt(((m-n(end)).*(1+m-n(end)).*(1+2.*n(end)))./((-1+m+n(end)).*(m+n(end)).*(-3+2.*n(end))));
+    u_rat_up=sqrt(((-2+m-n(1)).*(-1+m-n(1)).*(5+2.*n(1)))./((1+m+n(1)).*(2+m+n(1)).*(1+2.*n(1)))).*neg_spheroidal_continued_fractions(isProlate,c,m,eigenvalues(2:end),-n(1)+2*m);
+    
+    % Ratio recursions in each row: u_nd/u_nd+2 above the diagonal and
+    % u_nd/u_nd-2 below it. The coefficients depend only on the row.
+    [B,A_up,C_up,A_down,C_down]=ratio_recursion_coefficients(sigma,n,m,c);
+    shifted=eigenvalues.'+sigma.*c.^2;
     
     u(1,2:end)=u_rat_up;
     for ii=2:size(u,2)-1
-        u(ii,ii+1:end)=up_recursion_ratio_norm(sigma,n(ii),m,c,eigenvalues(ii+1:end).',u(ii-1,ii+1:end));
+        u(ii,ii+1:end)=-A_up(ii)./((B(ii)-shifted(ii+1:end))+C_up(ii).*u(ii-1,ii+1:end));
     end
     
     u(end,1:end-1)=u_rat_down;
     for ii=size(u,2)-1:-1:2
-        u(ii,1:ii-1)=down_recursion_ratio_norm(sigma,n(ii),m,c,eigenvalues(1:ii-1).',u(ii+1,1:ii-1));
+        u(ii,1:ii-1)=C_down(ii)./(-(B(ii)-shifted(1:ii-1))-A_down(ii).*u(ii+1,1:ii-1));
     end
     
-    for jj=1:size(u,2)-1
-        u(jj:end,jj)=cumprod(u(jj:end,jj));
-        u(jj+1:-1:1,jj+1)=cumprod(u(jj+1:-1:1,jj+1));
-    end
+    % Chain the ratios outward from the diagonal: down each column below it
+    % and up each column above it. Ones in the other triangle leave the
+    % diagonal value as the first factor.
+    below=tril(true(size(u)));
+    lower=u;
+    lower(~below)=1;
+    lower=cumprod(lower,1);
+    upper=u;
+    upper(below)=1;
+    upper(logical(eye(size(u))))=diag(u);
+    upper=cumprod(upper,1,'reverse');
+    u=upper;
+    u(below)=lower(below);
     
     % % check eigenvectors, one-by-one:
     % for ii=1:size(u,2)
@@ -159,36 +170,18 @@ end
 end
 
 
-function u1u0=down_recursion_ratio_norm(sigma,nd,m,c,ev,u2u1);
-% note that this is u_nd/u_nd-2. input is u_nd+2/u_nd
+function [B,A_up,C_up,A_down,C_down]=ratio_recursion_coefficients(sigma,nd,m,c)
+% Coefficients of the three-term recursion for the row of degree nd.
+% B excludes the eigenvalue term, which is subtracted per column.
+% Upward (u_nd/u_nd+2 from u_nd-2/u_nd): u1u2=-A_up./(B+C_up.*u0u1).
+% Downward (u_nd/u_nd-2 from u_nd+2/u_nd): u1u0=C_down./(-B-A_down.*u2u1).
+% Entries for rows the recursions never visit may be NaN or Inf.
 
-B=nd.*(1+nd)+(sigma.*c.^2.*(-1-2.*m.^2+2.*nd.*(1+nd)))./(-3+4.*nd.*(1+nd))-(ev+sigma.*c.^2);
+B=nd.*(1+nd)+(sigma.*c.^2.*(-1-2.*m.^2+2.*nd.*(1+nd)))./(-3+4.*nd.*(1+nd));
 
-% C=(c.^2.*(m-nd).*(1+m-nd))./(3+4.*(-2+nd).*nd);
-C=sigma.*c.^2.*sqrt(((m-nd).*(1+m-nd).*(-1+m+nd).*(m+nd))./((1-2.*nd).^2.*(-3+2.*nd).*(1+2.*nd)));
-% C=sqrt((c.^4.*(m-nd).^3.*(1+m-nd).^3.*(1+2.*nd))./((1-2.*nd).^2.*(-1+m+nd).*(m+nd).*(-3+2.*nd).^3));
+C_up=(sigma.*c.^2.*(m-nd).*(1+m-nd))./(3+4.*(-2+nd).*nd)./sqrt(((m-nd).*(1+m-nd).*(1+2.*nd))./((-1+m+nd).*(m+nd).*(-3+2.*nd)));
+A_up=(sigma.*c.^2.*(1+m+nd).*(2+m+nd))./((3+2.*nd).*(5+2.*nd)).*sqrt(((-2+m-nd).*(-1+m-nd).*(5+2.*nd))./((1+m+nd).*(2+m+nd).*(1+2.*nd)));
 
-% nd=nd+2;
-% A=(c.^2.*(1+m+nd).*(2+m+nd))./((3+2.*nd).*(5+2.*nd))
-A=sigma.*c.^2.*sqrt(((-2+m-nd).*(-1+m-nd).*(1+m+nd).*(2+m+nd))./((1+2.*nd).*(3+2.*nd).^2.*(5+2.*nd)));
-% A=sqrt((c.^4.*(1+m+nd).^3.*(2+m+nd).^3.*(1+2.*nd))./((-2+m-nd).*(-1+m-nd).*(3+2.*nd).^2.*(5+2.*nd).^3));
-
-% C1=sqrt(C.*A);
-u1u0=C./(-B-A.*u2u1);
-end
-
-function u1u2=up_recursion_ratio_norm(sigma,nd,m,c,ev,u0u1);
-% note that this is u_nd./u_nd+2. input is u_nd-2./u_nd
-%note: no handling of the zero.
-
-B=nd.*(1+nd)+(sigma.*c.^2.*(-1-2.*m.^2+2.*nd.*(1+nd)))./(-3+4.*nd.*(1+nd))-(ev+sigma.*c.^2);
-
-C=(sigma.*c.^2.*(m-nd).*(1+m-nd))./(3+4.*(-2+nd).*nd)./sqrt(((m-nd).*(1+m-nd).*(1+2.*nd))./((-1+m+nd).*(m+nd).*(-3+2.*nd)));
-% C=(c.^2).*sqrt(((m-nd).*(1+m-nd).*(-1+m+nd).*(m+nd))./((-3+2.*nd).*(1+2.*nd)))./(-1+2.*nd);
-
-A=(sigma.*c.^2.*(1+m+nd).*(2+m+nd))./((3+2.*nd).*(5+2.*nd)).*sqrt(((-2+m-nd).*(-1+m-nd).*(5+2.*nd))./((1+m+nd).*(2+m+nd).*(1+2.*nd)));
-% A=(c.^2).*sqrt(((-2+m-nd).*(-1+m-nd).*(1+m+nd).*(2+m+nd))./((1+2.*nd).*(5+2.*nd)))./(3+2.*nd);
-
-u1u2=-A./(B+C.*u0u1);
-
+C_down=sigma.*c.^2.*sqrt(((m-nd).*(1+m-nd).*(-1+m+nd).*(m+nd))./((1-2.*nd).^2.*(-3+2.*nd).*(1+2.*nd)));
+A_down=sigma.*c.^2.*sqrt(((-2+m-nd).*(-1+m-nd).*(1+m+nd).*(2+m+nd))./((1+2.*nd).*(3+2.*nd).^2.*(5+2.*nd)));
 end

@@ -12,7 +12,7 @@ function F=spheroidal_continued_fractions(isProlate,c,m,lambda,nd,tol)
 % isProlate - true/false
 % c         - half interfocal distance.
 % m			- azimuthal symmetry.
-% lambda    - known eigenvalue
+% lambda    - known eigenvalue, or a vector of them (one fraction each).
 % nd        - target fraction n-mode.
 % tol       - set tolerance.
 %
@@ -30,6 +30,7 @@ end
 
 sigma=2*isProlate-1;
 
+lambda=lambda(:).'; % a row: one fraction per column
 lambda=lambda+sigma.*c^2; %to put back into offset form.
 r=nd-m; %return to flammer form, because the algorithm was confusing me.
 
@@ -47,21 +48,26 @@ if nd==m+1
 end
 
 
-x=1;
+x=zeros(1,numel(lambda)); % one column per eigenvalue
 
 [F,err]=continued_fractions_helper(xarg,xarg_0,yarg,x,tol);
+F_previous=F(1,:);
 
-if isnan(err)
-    F=F(1,:);
+% A fraction that stopped on a NaN returns its last finite estimate.
+failed=isnan(err);
+F=F(2,:);
+if any(failed)
+    F(failed)=F_previous(failed);
     warning('Continued fraction did not converge (is nan)... outputting last result.')
-else
-    F=F(2,:);
 end
 % F=F/((c^2*(-1+m+nd)*(m+nd))/((-1+2*m+2*(-m+nd))*(1+2*m+2*(-m+nd)))); % my version of this is included in the recursion... obviously.
 
 end
 
 function [F,err]=continued_fractions_helper(xarg,xarg_0,yarg,x,tol);
+% Each column is an independent fraction. A column stops updating once it
+% converges (or produces a NaN), so it receives exactly the terms it would
+% receive if it were evaluated alone.
 x=x(:)';
 
 P=zeros(3,length(x));
@@ -80,21 +86,23 @@ P(3,:)=yarg(x,k).*P(2,:)-xarg_0(k)*P(1,:);
 Q(3,:)=yarg(x,k).*Q(2,:)-xarg_0(k)*Q(1,:);
 
 F=P(2:3,:)./Q(2:3,:);
-go=any(abs(F(2,:)-F(1,:))>abs(F(2,:))*tol);
+active=abs(F(2,:)-F(1,:))>abs(F(2,:))*tol & ~any(isnan(F),1);
+result=F;
 
-while and(go,~any(isnan(F(:))))
-
+while any(active)
+    
     P(1:2,:)=P(2:3,:);
     Q(1:2,:)=Q(2:3,:);
     k=k+1;
     P(3,:)=(yarg(x,k).*P(2,:)-xarg(k)*P(1,:)); %negative ratio
     Q(3,:)=(yarg(x,k).*Q(2,:)-xarg(k)*Q(1,:));
     F=P(2:3,:)./Q(2:3,:);
+    result(:,active)=F(:,active);
     
-    go=any(abs(F(2,:)-F(1,:))>abs(F(2,:))*tol);
+    active=active & abs(F(2,:)-F(1,:))>abs(F(2,:))*tol & ~any(isnan(F),1);
 end
+F=result;
 
-%error
-err=abs(F(2,:)-F(1,:))/abs(F(2,:));
+err=abs(F(2,:)-F(1,:))./abs(F(2,:));
 
 end
