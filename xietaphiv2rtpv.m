@@ -9,7 +9,7 @@ function [rv,thetav,phiv,r,t,p]=xietaphiv2rtpv(isProlate,conk,xiv,etav,phiv,xi,e
 % xiv, etav, phiv - spheroidal vector field.
 % xi, eta, phi - spheroidal coordinates.
 % rv, thetav, phiv, - sph. polar vector field.
-% x, y, z, - sph. polar coordinates.
+% r, theta, phi - spherical polar coordinates.
 % 
 % [rtpv,rtp]=xietaphiv2rtpv(isProlate,conk,xiv,etav,phiv,xi,eta,phi);
 %
@@ -19,7 +19,8 @@ function [rv,thetav,phiv,r,t,p]=xietaphiv2rtpv(isProlate,conk,xiv,etav,phiv,xi,e
 % [rtpv,rtp]=xietaphiv2rtpv(isProlate,conk,xietaphiv,xietaphi);
 %
 % xietaphiv - [N x 3] spheroidal vector field.
-% xietaphi - [N x 3] spheroidal coordinates.
+% xietaphi - [N x 3] spheroidal coordinates. Optional columns 4 and 5
+% contain xifac and etafac as returned by rtp2xietaphi.
 %
 % You must obtain/distribute a copy of the LICENSE with any derivations of this 
 % file along with the following message.
@@ -29,53 +30,25 @@ function [rv,thetav,phiv,r,t,p]=xietaphiv2rtpv(isProlate,conk,xiv,etav,phiv,xi,e
 % This file is part of HARTTloose.
 % The LICENSE can be obtained at: https://github.com/AStilg/harttloose/blob/main/LICENSE
 
-if nargin<8
-    p=etav(:,3);
-    eta=etav(:,2);
-    xi=etav(:,1);
-    phiv=xiv(:,3);
-    etav=xiv(:,2);
-    xiv=xiv(:,1);
+if nargin == 4
+    [r,t,p,xifac,etafac] = xietaphi2rtp(isProlate,conk,etav);
+    xi = etav(:,1);
+    eta = etav(:,2);
+    phiv = xiv(:,3);
+    etav = xiv(:,2);
+    xiv = xiv(:,1);
+else
+    xi = xi(:);
+    eta = eta(:);
+    [r,t,p,xifac,etafac] = xietaphi2rtp(isProlate,conk,xi,eta,p(:));
 end
-eta=eta(:);
-xi=xi(:);
-p=p(:);
-etav=etav(:);
-xiv=xiv(:);
-phiv=phiv(:);
 
-sigma=2*isProlate-1;
-
-[r,t,p] = xietaphi2rtp(isProlate,conk,xi,eta,p);
-
-etafac=sqrt(1-eta.^2);
-xifac=sqrt(-sigma+xi.^2);
-
-a=xi.*sqrt((etafac.^2)./(-sigma*eta.^2+xi.^2));
-b=eta.*sqrt((xifac.^2)./(-sigma*eta.^2+xi.^2));
-
-%special cases on interval or disc planes:
-a(abs(eta)==0)=1;
-a(abs(eta)==1)=0;
-b(abs(eta)==0)=0;
-b(abs(eta)==1)=1; %maybe sqrt(sigma)
-
-%Normalised jacobian of prolate to polar. Mathematica generated.
-J=[ [a.*sin(t)+b.*cos(t),a.*cos(t)-b.*sin(t),0*p];
-    [a.*cos(t)-b.*sin(t),-a.*sin(t)-b.*cos(t),0*p];
-    [0*p,0*p,ones(size(eta))]];
-
-%Pack the spherical three vectors
-rtpv=[xiv,etav,phiv];
-
-%Separate the Jacobian and multiply for each unit vector.
-rv = dot(J(1:length(xi),:),rtpv,2);
-thetav = dot(J(length(xi)+1:2*length(xi),:),rtpv,2);
-phiv = dot(J(2*length(xi)+1:3*length(xi),:),rtpv,2);
+[radial,polar] = spheroidal_polar_rotation(isProlate,xi,eta,xifac,etafac,t);
+rv = radial.*xiv(:) + polar.*etav(:);
+thetav = polar.*xiv(:) - radial.*etav(:);
+phiv = phiv(:);
 
 if nargout < 3
-   rv = [ rv thetav phiv ];
-   thetav = [ r t p ];
+    rv = [rv thetav phiv];
+    thetav = [r t p];
 end
-
-return

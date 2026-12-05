@@ -1,7 +1,9 @@
-function [r,theta,phi]=xietaphi2rtp(isProlate,conk,xi,eta,phi,xifac,etafac);
+function [r,theta,phi,xifac,etafac]=xietaphi2rtp(isProlate,conk,xi,eta,phi,xifac,etafac);
 % xietaphi2rtp - compute the transformation of spheroidal coordinates back
 % 				to sph. polar. For accurate conversion near singular points 
 % 				sqrt(xi.^2-sigma) and sqrt(1-eta.^2) should also be provided.
+%
+% The fourth and fifth outputs return the scale factors used in the conversion.
 %
 % usage:
 % 
@@ -53,7 +55,11 @@ if conk==0
 end
 
 if ~exist('xifac','var')
-    xifac=sqrt(xi.^2-(2*isProlate-1));
+    if isProlate
+        xifac=sqrt(xi-1).*sqrt(xi+1);
+    else
+        xifac=hypot(1,xi);
+    end
 end
 if ~exist('etafac','var')
     etafac=sqrt((1-eta).*(1+eta));
@@ -62,7 +68,7 @@ end
 rho=conk.*etafac.*xifac;
 z=conk.*eta.*xi;
 theta=atan2(rho,z);
-r=sqrt(rho.^2+z.^2);
+r=hypot(rho,z);
 
 if nargout==1
     r=[r(:),theta(:),phi(:)];

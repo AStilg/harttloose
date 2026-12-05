@@ -39,17 +39,16 @@ for isOdd=0:1
 	
     U(ci,ci)=u(1:sum(validValues),1:sum(validValues));
 	
-    for m=1:N
+    % Degrees start at m+isOdd; larger m cannot enter the output matrix.
+    for m=1:min(N,nmax-isOdd)
 	
         [u,n]=spheroidal_u_coefficients(isProlate,isOdd,m,c,ceil((N-m)/2));
         
 		validValues=(n<=nmax);
-		ci=combined_index(n(validValues),0)+1;
-	
-        ci=combined_index(n(n<=nmax),m)+1;
+        ci=combined_index(n(validValues),m)+1;
         U(ci,ci)=u(1:sum(validValues),1:sum(validValues));
         
-        ci=combined_index(n(n<=nmax),-m)+1;
+        ci=combined_index(n(validValues),-m)+1;
         U(ci,ci)=u(1:sum(validValues),1:sum(validValues));
         
     end

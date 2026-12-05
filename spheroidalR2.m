@@ -55,91 +55,72 @@ N=ceil(n+abs(c)+15+floor(2./sqrt(min(xi(:)))));
 
 % Ifac=U0(r==n,r==nd);
 
-%use clenshaw-curtis
-[acoseta,wi]=gausslegendreroot(6*(N+1),[0,pi/2]); %it'll be fine.
-eta=cos(acoseta);
-
-[XI,ETA]=meshgrid(xi,eta);
-
-%convert coordinates to oblate is needed.
+% Use the same quadrature order for every radius in the call.
+[angle,weight]=gausslegendreroot(6*(N+1),[0,pi/2]);
+eta=cos(angle);
 sigma=2*isProlate-1;
+nd=r.';
+angular=legendrecol(r(end)+3,eta,m,1);
+Y=2*angular(r-m+1,:).*(sin(angle).*weight).';
+I2=(1i).^(r.'-r).*U/2/pi;
 
-%compute all functions (for derivatives too)
-
-nd=r';
-% nd(nd>n)=[]; %cut
-
-n_for_j=unique([nd,nd+1]);
-indx=nd-n_for_j(1)+1;
-
-Jnd=sbessely(n_for_j,kr(XI,ETA,c,sigma)); %all eta xi n
-dJnd=c.^2.*XI(:).*(nd.*Jnd(:,indx)./(kr(XI(:),ETA(:),c,sigma)).^2-Jnd(:,indx+1)./(kr(XI(:),ETA(:),c,sigma))); %all derivatives
-Pnd=legendrecol(max(nd(:))+1,costh(XI,ETA,c,sigma),m,1);
-
-dPnd=sigma.*c.^2.*ETA(:).*((-1-nd).*ETA(:).*XI(:).*Pnd(nd-abs(m)+1,:).'+sqrt((1-m+nd).*(nd+m+1).*(2*nd+1)./(2*nd+3)).*kr(XI(:),ETA(:),c,sigma).*Pnd(nd-abs(m)+2,:).'./c)./(kr(XI(:),ETA(:),c,sigma)).^2./(-sigma+XI(:).^2);
-
-PJ1=(Jnd(:,indx).*Pnd(nd-abs(m)+1,:)');
-dPJ1=(3*(XI(:)).^2-sigma).*PJ1 + (XI(:)).*(XI(:).^2-sigma).*(Pnd(nd-abs(m)+1,:).'.*dJnd+Jnd(:,indx).*dPnd);
-% dPJ1=reshape(Pnd(end-1,:).'.*dJnd+Jnd(:,1).*dPnd,size(XI));
-
-temp=legendrecol(r(end)+1+2,eta,abs(m),1);
-Y=2*temp(r-abs(m)+1,:).*(sin(acoseta).*wi)'; %may as well apply weights too
-
-PJ1=reshape(PJ1,[size(XI),size(PJ1,2)]);
-dPJ1=reshape(dPJ1,[size(XI),size(dPJ1,2)]);
-
-% integrals=zeros([size(U,1),size(PJ1,2),length(xi)]);
-% dintegrals=integrals;
-
-MATINTS=zeros(size(Y,1),size(PJ1,2),size(PJ1,3));
-dMATINTS=MATINTS;
-for ii=1:size(PJ1,3)
-    MATINTS(:,:,ii)=Y*PJ1(:,:,ii);
-    dMATINTS(:,:,ii)=Y*dPJ1(:,:,ii);
-end
-
-sums=zeros(size(U,1),size(MATINTS,2),size(MATINTS,3));
-dsums=sums;
-for ii=1:size(MATINTS,3)
-    U2=U;
-    
-%     if (m==0)
-%         U2(:,1)=0;
-%     end
-    
-    sums(:,:,ii)=U2*MATINTS(:,:,ii);
-    dsums(:,:,ii)=U2*dMATINTS(:,:,ii);
-end
-
-sumz=permute(sums,[1,3,2]);
-dsumz=permute(dsums,[1,3,2]);
-
-
-I2=(1i).^(r'-r).*U/2/pi;
-
-Rnm=zeros(length(r),length(xi));
+Rnm=zeros(numel(r),numel(xi));
 dRnm_mod=Rnm;
-nref=[1:length(r)]';
+if nargout>=5
+    sumz=zeros(numel(r),numel(r),numel(xi));
+end
 
-for ii=1:length(xi)
-    
-    Rnm_full=sumz(:,:,ii)./I2;
-    dRnm_mod_full=dsumz(:,:,ii)./I2; %need to selah
+% A table of all quadrature nodes, radii and Bessel orders can be larger
+% than RAM. Bound each double-precision table to about 16 MiB per batch.
+batchSize=max(1,floor(2^21/(numel(eta)*(2*numel(r)))));
+orders=nd(1):nd(end)+1;
+index=nd-orders(1)+1;
+rows=(1:numel(r)).';
+angularDerivative=sqrt((1-m+nd).*(nd+m+1).*(2*nd+1)./(2*nd+3));
+for first=1:batchSize:numel(xi)
+    batch=first:min(first+batchSize-1,numel(xi));
+    [XI,ETA]=meshgrid(xi(batch),eta);
+    X=XI(:);
+    E=ETA(:);
+    radius=sqrt(X.^2+sigma.*(E.^2-1));
+    argument=c.*radius;
 
-    if isProlate
-        est_offset=floor((r-m)./(8.5*(abs(xi(ii))-1)+1)/2);
-    else
-        est_offset=floor((r-m)./(4.5*(abs(xi(ii)))+.5)/2);
+    J=neumann_orders(orders,argument);
+    P=legendrecol(nd(end)+1,E.*X./radius,m,1);
+    Jn=J(:,index);
+    Pn=P(nd-m+1,:).';
+    dJ=c.^2.*X.*(nd.*Jn./argument.^2-J(:,index+1)./argument);
+    dP=sigma.*c.^2.*E.*((-1-nd).*E.*X.*Pn+ ...
+        angularDerivative.*argument.*P(nd-m+2,:).'./c)./argument.^2./(X.^2-sigma);
+
+    product=Jn.*conj(Pn);
+    derivative=(3*X.^2-sigma).*product+X.*(X.^2-sigma).*(Pn.*dJ+Jn.*dP);
+    % Columns of each table are ordered by radius within each degree.
+    integrals=Y*reshape(product,numel(eta),[]);
+    derivatives=Y*reshape(derivative,numel(eta),[]);
+    sums=reshape(U*integrals,numel(r),numel(batch),numel(r));
+    dsums=reshape(U*derivatives,numel(r),numel(batch),numel(r));
+
+    for j=1:numel(batch)
+        k=batch(j);
+        if isProlate
+            offset=floor((r-m)./(8.5*(abs(xi(k))-1)+1)/2);
+        else
+            offset=floor((r-m)./(4.5*abs(xi(k))+.5)/2);
+        end
+        cols=max(1,rows-offset-1);
+        selected=sub2ind(size(U),rows,cols);
+        values=reshape(sums(:,j,:),size(U));
+        derivs=reshape(dsums(:,j,:),size(U));
+        Rnm(:,k)=values(selected)./I2(selected);
+        dRnm_mod(:,k)=derivs(selected)./I2(selected);
+        if nargout>=5
+            sumz(:,:,k)=values;
+        end
     end
-
-    col=nref-est_offset-1;
-    col(col<1)=1;
-
-    R_t=tril(Rnm_full(:,:));
-    dR_t=tril(dRnm_mod_full(:,:));
-
-    Rnm(:,ii)=R_t(sub2ind(size(R_t),nref,col));
-    dRnm_mod(:,ii)=dR_t(sub2ind(size(dR_t),nref,col));
+end
+if nargout>=4
+    Rnm_full=values./I2; % historical fourth output uses the last radius
 end
 if ~allvalues
     Rnm=Rnm(r==n,:);
@@ -147,10 +128,16 @@ if ~allvalues
 end
 end
 
-function kr=kr(xi,eta,c,sigma);
-kr=c.*sqrt(xi.^2+sigma.*(eta.^2-1));
+function J=neumann_orders(orders,z)
+% Positive real arguments admit forward recurrence for spherical Neumann
+% functions. Seed with the library values at the first two required orders.
+if ~isreal(z) || any(z <= 1e-15)
+    J=sbessely(orders,z);
+    return
 end
-
-function costh=costh(xi,eta,c,sigma);
-costh=eta.*xi./sqrt(xi.^2+sigma.*(eta.^2-1));
+J=zeros(numel(z),numel(orders));
+J(:,1:2)=sbessely(orders(1:2),z);
+for j=2:numel(orders)-1
+    J(:,j+1)=((2*orders(j)+1)./z).*J(:,j)-J(:,j-1);
+end
 end

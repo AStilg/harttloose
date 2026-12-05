@@ -5,6 +5,20 @@
 % If it does not, there are problems.
 addpath ../ ../provided/ ./needed/
 
+test_spherical_transforms
+% The normalized degree-one function stays nonzero one ulp inside each pole.
+poleX=[-1+eps/2,1-eps/2];
+p11=legendrecol(1,poleX,1,1);
+assert(all(abs(p11./sqrt((1-poleX).*(1+poleX))-sqrt(3/(8*pi))) < eps))
+% Wronskian of the two radial solutions, including the modified derivatives.
+% Use enough radii to cross a quadrature batch boundary.
+radialXi=linspace(1.1,2.8,261).';
+for prolate=[false,true]
+    [r1,dr1]=spheroidalR1(prolate,7,1,4,radialXi,false);
+    [r2,dr2]=spheroidalR2(prolate,7,1,4,radialXi,false);
+    wronskian=r1(:).*dr2(:)-dr1(:).*r2(:);
+    assert(max(abs(wronskian./(radialXi/4)-1)) < 1e-11)
+end
 warn_state=false;
 %% test 1/1a
 batchno=1;
@@ -458,8 +472,9 @@ for ii=1:test_for_this
     
     [M,N]=spheroidalvwf(isProlate,n,m,c,xi,eta,phi,3);
     [Ms,Ns]=vswf_vector(n,m,rtp(:,1),rtp(:,2),rtp(:,3),3);
-    Ms=Ms*sqrt(n*(n+1));
-    Ns=Ns*sqrt(n*(n+1));
+    % vswf_vector packs the three components in consecutive point blocks.
+    Ms=reshape(Ms,[],3)*sqrt(n*(n+1));
+    Ns=reshape(Ns,[],3)*sqrt(n*(n+1));
     
     % Ms(:,3)=(sign(-m))^m*Ms(:,3);
     % Ms(:,2)=(sign(-(m+1)))^(m+1)*Ms(:,2);
@@ -504,8 +519,9 @@ for ii=1:test_for_this
     
     [M,N]=spheroidalvwf(isProlate,n,m,1e-10,xi,eta,phi,3);
     [Ms,Ns]=vswf_vector(n,m,rtp(:,1),rtp(:,2),rtp(:,3),3);
-    Ms=Ms*sqrt(n*(n+1));
-    Ns=Ns*sqrt(n*(n+1));
+    % vswf_vector packs the three components in consecutive point blocks.
+    Ms=reshape(Ms,[],3)*sqrt(n*(n+1));
+    Ns=reshape(Ns,[],3)*sqrt(n*(n+1));
     
     % Ms(:,3)=(sign(-m))^m*Ms(:,3);
     % Ms(:,2)=(sign(-(m+1)))^(m+1)*Ms(:,2);

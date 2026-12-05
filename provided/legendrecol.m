@@ -37,15 +37,17 @@ end
 
 theta=theta(:).';
 
-ct=cos(theta);
-st=sin(theta);
 if xflag
     ct=theta;
-    [N,D]=rat(real(theta),1e-15);
-    xp=(D+N)./D+1i*imag(theta);
-    xm=(D-N)./D-1i*imag(theta);
-    st=sqrt(xp.*xm);
-    % alternate way is to swap theta and 1.
+    if m>0
+        % Factor 1-x^2 to retain the small distance from either pole.
+        st=sqrt((1-ct).*(1+ct));
+    end
+else
+    ct=cos(theta);
+    if m>0
+        st=sin(theta);
+    end
 end
 
 %column starts along the m=n diagonal:
@@ -69,5 +71,6 @@ if lnm~=1
     end
 end
 
-pnm=sgnm.*pnm.*st.^m; %re-introduce sin(theta).^m... for reasons. I.e. no idea why it has to be done this way (it should work starting from oscillating anyway?).
-% pnm=pnm(end,:);
+if m>0
+    pnm=sgnm.*pnm.*st.^m;
+end

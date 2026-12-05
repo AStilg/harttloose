@@ -38,11 +38,12 @@ warning('on','MATLAB:rankDeficientMatrix');
 %T_sm=T_sm.data;
 %ab=[ab.a;ab.b];
 %% Instead we load some we made earlier:
-load('example_spheroid_data.mat');
+load('example_spheroid_data.mat','ab','T_sm');
 %%
 %create spheroidal beam coefficients
-sa=spherical_to_spheroidal(isProlate,k_medium*c,ab(1:end/2),nmax);
-sb=spherical_to_spheroidal(isProlate,k_medium*c,ab(end/2+1:end),nmax);
+beam=spherical_to_spheroidal(isProlate,k_medium*c,reshape(ab,[],2),nmax,true);
+sa=beam(:,1);
+sb=beam(:,2);
 
 %create spheroidal sT_matrix and sR_matrix from spherical PM:
 sT_pm2=[spherical_to_spheroidal(isProlate,k_medium*c,T_pm2(1:end/2,1:end/2),nmax),spherical_to_spheroidal(isProlate,k_medium*c,T_pm2(1:end/2,end/2+1:end),nmax);
@@ -88,24 +89,30 @@ XYZ=[X(:),Y(:),Z(:)];
 xep=xyz2xietaphi(isProlate,c,XYZ);
 
 
-smodes_used=find(abs(sa))-1;
-[snn,smm]=combined_index(smodes_used);
+% Evaluate outgoing waves only outside the particle, where they contribute.
+mask=(X/ac(1)).^2+(Y/ac(1)).^2+(Z/ac(2)).^2>1;
+outside=mask(:);
+inside=~outside;
+offset=numel(sa);
+smodes_used=find(any(reshape([sa;sb;spq_pm;scd_pm;spq_pm2;scd_pm2],offset,[])~=0,2));
+[snn,smm]=combined_index(smodes_used-1);
+selected=[smodes_used;offset+smodes_used];
 
-warning('The most time is spent calculating the fields. This also takes the most memory. If you are memory limited, you can break up the below into several steps. I''ve done it this way because it uses less code.')
+[sM,sN]=spheroidalvwf(isProlate,snn,smm,k_medium*c,xep,3);
+sE_inc=reshape(sM.'*sa(smodes_used)+sN.'*sb(smodes_used),[],3);
+clear sM sN
 
-[sM_sca,sN_sca,~,~,sM_inc,sN_inc]=spheroidalvwf(isProlate,snn,smm,k_medium*c,xep(:,1),xep(:,2),xep(:,3));
-[sM_int,sN_int]=spheroidalvwf(isProlate,snn,smm,k_particle*c,xep(:,1),xep(:,2),xep(:,3),3);
-%% compute s-coefficients.
+[sM,sN]=spheroidalvwf(isProlate,snn,smm,k_medium*c,xep(outside,:),1);
+fields=[sM.',sN.']*[spq_pm(selected),spq_pm2(selected)];
+sE_sca_pm=reshape(fields(:,1),[],3);
+sE_sca_pm2=reshape(fields(:,2),[],3);
+clear sM sN
 
-sE_inc=reshape([sM_inc.',sN_inc.']*[sa(smodes_used+1);sb(smodes_used+1)],[],3);
-% spheroidal pm first
-offset=length(spq_pm)/2;
-sE_sca_pm=reshape([sM_sca.',sN_sca.']*spq_pm([smodes_used+1;offset+(smodes_used+1)]),[],3);
-sE_int_pm=reshape([sM_int.',sN_int.']*scd_pm([smodes_used+1;offset+(smodes_used+1)]),[],3);
-
-% converted pm second
-sE_sca_pm2=reshape([sM_sca.',sN_sca.']*spq_pm2([smodes_used+1;offset+(smodes_used+1)]),[],3);
-sE_int_pm2=reshape([sM_int.',sN_int.']*scd_pm2([smodes_used+1;offset+(smodes_used+1)]),[],3);
+[sM,sN]=spheroidalvwf(isProlate,snn,smm,k_particle*c,xep(inside,:),3);
+fields=[sM.',sN.']*[scd_pm(selected),scd_pm2(selected)];
+sE_int_pm=reshape(fields(:,1),[],3);
+sE_int_pm2=reshape(fields(:,2),[],3);
+clear sM sN fields
 
 % To make the fields "look" continuous for a dielectric we can weight the
 % normal field component for the internal field, D=\eps E. \eps\propto k^2
@@ -114,11 +121,14 @@ sE_int_pm2(:,1)=(k_particle/k_medium)^2*sE_int_pm2(:,1);
 
 %% plot modified spheroidal fields
 
-mask=sqrt((X/ac(1)).^2+(Y/ac(1)).^2+(Z/ac(2)).^2)>1;
-sE_pm=mask(:).*(sE_inc+sE_sca_pm)+(1-mask(:)).*(sE_int_pm);
+sE_pm=sE_inc;
+sE_pm(outside,:)=sE_inc(outside,:)+sE_sca_pm;
+sE_pm(inside,:)=sE_int_pm;
 sI_pm=reshape(sum(abs(sE_pm).^2,2),size(X));
 
-sE_pm2=mask(:).*(sE_inc+sE_sca_pm2)+(1-mask(:)).*(sE_int_pm2);
+sE_pm2=sE_inc;
+sE_pm2(outside,:)=sE_inc(outside,:)+sE_sca_pm2;
+sE_pm2(inside,:)=sE_int_pm2;
 sI_pm2=reshape(sum(abs(sE_pm2).^2,2),size(X));
 
 cmapR=hsv(256);
@@ -129,6 +139,7 @@ set(gcf,'position',[800         400         564         543])
 colormap(cmapR)
 subplot(2,2,1)
 imagesc(xv,zv,abs(sI_pm))
+title('sPM, spheroidal fields')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -145,6 +156,7 @@ cax=cvz;
 caxis(cax);
 subplot(2,2,3)
 imagesc(xv,zv,abs(sI_pm2))
+title('PM, spheroidal fields')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -161,7 +173,7 @@ cxx=[-1.5,1.5];
 figure(23)
 subplot(1,2,1)
 [C,h]=contourf(X,Z,log10(abs(sI_pm2-sI_pm)./abs(sI_pm)*100),linspace((cxx(1)),(cxx(2)),4));
-% clabel(C,h)
+title('Total-field intensity')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -171,23 +183,25 @@ ylabel('z [\lambda]')
 hold off
 % caxis([0,.5])
 axis equal tight
-h=colorbar
+h=colorbar;
 % colormap(parula(8))
 grid on
 set(gca,'ydir','reverse')
-h.Label.String='log_{10} |percent difference|'
+h.Label.String='log_{10} |percent difference|';
 
 
-sE_pm=mask(:).*(sE_sca_pm)+(1-mask(:)).*(sE_int_pm-sE_inc);
+sE_pm(outside,:)=sE_sca_pm;
+sE_pm(inside,:)=sE_int_pm-sE_inc(inside,:);
 sI_pm=reshape(sum(abs(sE_pm).^2,2),size(X));
 
-sE_pm2=mask(:).*(sE_sca_pm2)+(1-mask(:)).*(sE_int_pm2-sE_inc);
+sE_pm2(outside,:)=sE_sca_pm2;
+sE_pm2(inside,:)=sE_int_pm2-sE_inc(inside,:);
 sI_pm2=reshape(sum(abs(sE_pm2).^2,2),size(X));
 
 
 subplot(1,2,2)
 [C,h]=contourf(X,Z,log10(abs(sI_pm2-sI_pm)./abs(sI_pm)*100),linspace((cxx(1)),(cxx(2)),4));
-% clabel(C,h)
+title('Scattered-field intensity')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -197,11 +211,11 @@ ylabel('z [\lambda]')
 hold off
 % caxis([0,.5])
 axis equal tight
-h=colorbar
+h=colorbar;
 % colormap(parula(8))
 grid on
 set(gca,'ydir','reverse')
-h.Label.String='log_{10} |percent difference|'
+h.Label.String='log_{10} |percent difference|';
 
 %% now for the spherical wavefunction version.
 % first find the spherical T, and R, matrix:
@@ -225,42 +239,47 @@ pq_pm2=T_pm2*[ab2];
 cd_pm2=R_pm2*[ab2];
 
 %% spherical wavefunctions... much faster.
-modes_used=find(abs(ab2(1:end/2)));
+offset=numel(ab2)/2;
+modes_used=find(any(reshape([ab2;pq_pm;cd_pm;pq_pm2;cd_pm2],offset,[])~=0,2));
 [nn,mm]=combined_index(modes_used);
+selected=[modes_used;offset+modes_used];
+[r,t,p]=xietaphi2rtp(isProlate,c,xep);
 
-[r,t,p]=xietaphi2rtp(isProlate,c,xep(:,1),xep(:,2),xep(:,3));
+[M_sca,N_sca,~,~,M_inc,N_inc]=vswf_vector(nn,mm,k_medium*r(outside),t(outside),p(outside));
+E_inc=reshape([M_inc.',N_inc.']*ab2(selected),[],3);
+fields=[M_sca.',N_sca.']*[pq_pm(selected),pq_pm2(selected)];
+E_sca_pm=reshape(fields(:,1),[],3);
+E_sca_pm2=reshape(fields(:,2),[],3);
+clear M_sca N_sca M_inc N_inc
 
-[M_sca,N_sca,~,~,M_inc,N_inc]=vswf_vector(nn,mm,k_medium*r,t,p);
-[M_int,N_int]=vswf_vector(nn,mm,k_particle*r,t,p,3);
-%% compute fields in spherical wavefunctions.
-offset=length(ab2)/2;
+[M_int,N_int]=vswf_vector(nn,mm,k_particle*r(inside),t(inside),p(inside),3);
+fields=[M_int.',N_int.']*[cd_pm(selected),cd_pm2(selected)];
+E_int_pm=reshape(fields(:,1),[],3);
+E_int_pm2=reshape(fields(:,2),[],3);
+clear M_int N_int fields
 
-E_inc=reshape([M_inc.',N_inc.']*[ab2(modes_used);ab2(offset+modes_used)],[],3);
-% spheroidal pm first
+% Weight the component normal to the spheroid, expressed in spherical coordinates.
+xiUnit=zeros(nnz(inside),3);
+xiUnit(:,1)=1;
+normal=xietaphiv2rtpv(isProlate,c,xiUnit,xep(inside,:));
+weight=(k_particle/k_medium)^2-1;
+E_int_pm=E_int_pm+weight*sum(E_int_pm.*normal,2).*normal;
+E_int_pm2=E_int_pm2+weight*sum(E_int_pm2.*normal,2).*normal;
 
-E_sca_pm=reshape([M_sca.',N_sca.']*pq_pm([modes_used;offset+(modes_used)]),[],3);
-E_int_pm=reshape([M_int.',N_int.']*cd_pm([modes_used;offset+(modes_used)]),[],3);
-
-% converted pm second
-E_sca_pm2=reshape([M_sca.',N_sca.']*pq_pm2([modes_used;offset+(modes_used)]),[],3);
-E_int_pm2=reshape([M_int.',N_int.']*cd_pm2([modes_used;offset+(modes_used)]),[],3);
-
-% To make the fields "look" continuous for a dielectric we can weight the
-% normal field component for the internal field, D=\eps E. \eps\propto k^2
-E_int_pm(:,1)=(k_particle/k_medium)^2*E_int_pm(:,1);
-E_int_pm2(:,1)=(k_particle/k_medium)^2*E_int_pm2(:,1);
-
-mask=sqrt((X/ac(1)).^2+(Y/ac(1)).^2+(Z/ac(2)).^2)>1;
-E_pm=mask(:).*(E_inc+E_sca_pm)+(1-mask(:)).*(E_int_pm);
+E_pm=zeros(numel(X),3);
+E_pm(outside,:)=E_inc+E_sca_pm;
+E_pm(inside,:)=E_int_pm;
 I_pm=reshape(sum(abs(E_pm).^2,2),size(X));
 
-E_pm2=mask(:).*(E_inc+E_sca_pm2)+(1-mask(:)).*(E_int_pm2);
+E_pm2=zeros(numel(X),3);
+E_pm2(outside,:)=E_inc+E_sca_pm2;
+E_pm2(inside,:)=E_int_pm2;
 I_pm2=reshape(sum(abs(E_pm2).^2,2),size(X));
-
 
 figure(1)
 subplot(2,2,2)
 imagesc(xv,zv,abs(I_pm))
+title('sPM, spherical fields')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -275,6 +294,7 @@ caxis(cax)
 
 subplot(2,2,4)
 imagesc(xv,zv,abs(I_pm2))
+title('PM, spherical fields')
 hold on
 plot(majx,majy,'w--');
 plot(minx,miny,'w--');
@@ -300,7 +320,7 @@ ci_in_spherical=find(abs(ab2(1:end/2))|abs(ab2(end/2+1:end)));
 T_ebcm=[spheroidal_to_spherical(isProlate,k_medium*c,sT_ebcm(1:end/2,1:end/2),nmax),spheroidal_to_spherical(isProlate,k_medium*c,sT_ebcm(1:end/2,end/2+1:end),nmax);
         spheroidal_to_spherical(isProlate,k_medium*c,sT_ebcm(end/2+1:end,1:end/2),nmax),spheroidal_to_spherical(isProlate,k_medium*c,sT_ebcm(end/2+1:end,end/2+1:end),nmax)];
 offset=size(T_sm,1)/2;
-T_sma=[T_sm(ci_in_spherical,ci_in_spherical),T_sm(ci_in_spherical,offset+ci_in_spherical);T_sm(offset+ci_in_spherical,ci_in_spherical),T_sm(offset+ci_in_spherical,offset+ci_in_spherical)]
+T_sma=[T_sm(ci_in_spherical,ci_in_spherical),T_sm(ci_in_spherical,offset+ci_in_spherical);T_sm(offset+ci_in_spherical,ci_in_spherical),T_sm(offset+ci_in_spherical,offset+ci_in_spherical)];
 
 
 eta=linspace(-1,1,1000)';
@@ -339,7 +359,7 @@ lntyp={{'k','linewidth',2},...
     {'linestyle','--','linewidth',1,'color',.5*[1,1,1]},...
     {'linestyle',':','linewidth',1}};
 
-legparams={'sEBCM','sPM','EBCM','PM'};
+legparams={'Spheroidal EBCM','Spheroidal PM','SMARTIES','Spherical PM'};
 
 figure(2)
 semilogy(th*180/pi,I_ebcm,lntyp{1}{:})
@@ -352,13 +372,11 @@ grid on
 
 xlabel('angle around y-axis');
 ylabel('total radiant power [arb]');
+legend(legparams,'Location','best');
 
 
 I_pm=sum(abs(reshape([Mff.',Nff.']*(2*pq_pm(abindex)),[],3)).^2,2);
 I_pm2=sum(abs(reshape([Mff.',Nff.']*(2*pq_pm2(abindex)),[],3)).^2,2);
-
-pq_sm=T_sma*ab2(abindex);
-pq_ebcm=T_ebcm*ab2;
 
 I_ebcm=sum(abs(reshape([Mff.',Nff.']*(2*pq_ebcm(abindex)),[],3)).^2,2);
 I_sm=sum(abs(reshape([Mff.',Nff.']*(2*pq_sm),[],3)).^2,2);
@@ -375,3 +393,4 @@ hold off
 grid on
 xlabel('angle around y-axis');
 ylabel('scattered radiant power [arb]');
+legend(legparams,'Location','best');
