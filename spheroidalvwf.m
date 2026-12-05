@@ -68,6 +68,7 @@ end
 xi=xi(:);
 xi(xi<isProlate+1e-15)=isProlate+1e-15; %no divide by zero hack.
 eta=eta(:);
+eta=min(max(eta,-1),1); % coordinate conversions can round past the poles
 phi=phi(:);
 
 assert(and(length(xi)==length(eta),length(eta)==length(phi)), 'Coordinates: xi, eta, phi must be same size.')
@@ -95,6 +96,22 @@ else
 end
 xi2_f=xi_f.^2;
 
+% Near the focal set the assembly of regular fields from S and R cancels
+% terms of size 1/(xi^2-sigma*eta^2) (the focal ring of oblate, the foci of
+% prolate spheroids) and 1/sqrt(xi^2-1) (the prolate focal segment). There,
+% regular fields are also evaluated as their finite expansion in spherical
+% vector wavefunctions, which has no such singularity, and whichever form
+% amplifies rounding less is kept (see regular_spherical below).
+amplification=1./xieta2_f;
+if isProlate
+    amplification=max(amplification,1./xi_f);
+end
+sphericalPoints=find(amplification>1e2);
+if c==0
+    sphericalPoints=[];
+end
+sphericalWeights=cell(1,length(m));
+
 % determine what's needed.
 % find unique abs(m)...
 nmax=max(n);
@@ -103,9 +120,9 @@ parities=mod(n+m,2); %1 for odd.
 [uniq_m]=unique(abs(m));
 
 R1nm=zeros(length(m),length(xi));
-dR1nm=R1nm;
+dR1nm=R1nm; % xi*(xi^2-sigma)*dR1/dxi
 R2nm=R1nm;
-dR2nm=R1nm;
+dR2nm=R1nm; % xi*(xi^2-sigma)*dR2/dxi
 Snm=R1nm;
 dSnm=R1nm;
 dphiSnm=R1nm;
@@ -129,8 +146,21 @@ for ii=1:length(uniq_m)
         dphiSnm(find_um(find_parity),:)=dphiSnmt(indx,:);
         eigenvalues(find_um(find_parity))=eigenvaluest(indx);
         Norm(find_um(find_parity))=Normt(indx);
+
+        if ~isempty(sphericalPoints)
+            % Spheroidal mode n is sum_r i^(r-n) U(n,r) times the spherical
+            % mode r, with U the coefficients spheroidalS1 uses.
+            [Ut,rt]=spheroidal_u_coefficients(isProlate,parities_for_m(jj),uniq_m(ii),c,ceil(nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj)+abs(c)+15));
+            for kk=1:length(indx)
+                weights=(1i).^(rt.'-n(find_um(find_parity(kk)))).*Ut(indx(kk),:);
+                keep=rt.'>0 & abs(weights)>1e-18*max(abs(weights));
+                sphericalWeights{find_um(find_parity(kk))}=[rt(keep),weights(keep).'];
+            end
+        end
         
-        [R1nmt,dR1nmt]=spheroidalR1(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,[xi,xi_f],true);
+        % Radial derivatives are carried in the natural form
+        % xi*(xi^2-sigma)*dR/dxi, which stays accurate near the focal set.
+        [R1nmt,dR1nmt]=spheroidalR1(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,[xi,xi_f],true,'natural');
         
         R1nm(find_um(find_parity),:)=R1nmt(indx,:);
         dR1nm(find_um(find_parity),:)=dR1nmt(indx,:);
@@ -139,7 +169,7 @@ for ii=1:length(uniq_m)
             %as this part is SLOW, we will only calculate for unique values
             %of xi
             [uxi,~,ic]=unique(xi);
-            [R2nmt,dR2nmt]=spheroidalR2(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,uxi,true);
+            [R2nmt,dR2nmt]=spheroidalR2(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,uxi,true,'natural');
             
             R2nm(find_um(find_parity),:)=R2nmt(indx,ic);
             dR2nm(find_um(find_parity),:)=dR2nmt(indx,ic);
@@ -181,119 +211,149 @@ else
     Norm=Norm.';
 end
 
-if ~exist('xi_f','var')
-    if isProlate
-        xi_f=sqrt(-1+xi).*sqrt(1+xi);
-    else
-        xi_f=sqrt(1+xi.^2);
-    end
+% Geometry and angular functions shared by every field kind.
+geometry=struct('sigma',sigma,'c',c,'m',m,'sm',sign(m),'xi',xi,'eta',eta, ...
+    'eta_f',eta_f,'eta2_f',eta2_f,'xi_f',xi_f,'xi2_f',xi2_f, ...
+    'xieta_f',xieta_f,'xieta2_f',xieta2_f,'S',Snm,'dS',dSnm,'dpS',dphiSnm, ...
+    'lambda',eigenvalues);
+phase=repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3]);
+
+if and(nargout<3,~ismember(htype,1:3))
+    error('htype must be 1, 2 or 3 when fewer than three outputs are requested.')
 end
 
-
-dxiR1nm=(dR1nm+(sigma-3.*xi.^2).*R1nm)./(xi.*xi2_f);
-if htype<3
-    dxiR2nm=(dR2nm+(sigma-3.*xi.^2).*R2nm)./(xi.*xi2_f);
+% Every field is linear in (R,D): build the regular part and the R2 part
+% once and combine them.
+[Mreg,Nreg]=vwf_fields(R1nm,dR1nm,geometry,phase,phase);
+if ~isempty(sphericalPoints)
+    [Mreg,Nreg]=regular_spherical(isProlate,c,n,m,sphericalWeights, ...
+        xi(sphericalPoints),eta(sphericalPoints),phi(sphericalPoints), ...
+        xi_f(sphericalPoints),eta_f(sphericalPoints),xieta2_f(sphericalPoints), ...
+        amplification(sphericalPoints),sphericalPoints,Mreg,Nreg);
 end
-%
+if htype~=3
+    [Mout,Nout]=vwf_fields(R2nm,dR2nm,geometry,phase,phase);
+end
+
 if or(nargout<3,htype>0)
-    
     switch htype
         case 1
-            Rnm=R1nm+1i*R2nm;
-            dRnm=dR1nm+1i*dR2nm;
-            dxiRnm=dxiR1nm+1i*dxiR2nm;
+            M=Mreg+1i*Mout;
+            N=Nreg+1i*Nout;
         case 2
-            Rnm=R1nm-1i*R2nm;
-            dRnm=dR1nm-1i*dR2nm;
-            dxiRnm=dxiR1nm-1i*dxiR2nm;
+            M=Mreg-1i*Mout;
+            N=Nreg-1i*Nout;
         case 3
-            Rnm=R1nm;
-            dRnm=dR1nm;
-            dxiRnm=dxiR1nm;
+            M=Mreg;
+            N=Nreg;
     end
-
-    M=[sigma.*(1i.*m.*eta.*Snm.*Rnm)./(xi_f.*xieta_f),   -sign(m).*(1i.*xi.*dphiSnm.*Rnm)./(xieta_f),    xi_f.*(xi.*dSnm.*Rnm-eta_f.*sigma.*eta.*Snm.*dxiRnm)./xieta2_f].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3]);
-    %we consider m correct now!
-    polarTerm=m.*xi.*sign(m).*dphiSnm.*Rnm.*(1./xi2_f-1./xieta2_f)./eta_f;
-
-    if length(n)~=1
-        polarTerm(:,abs(eta)==1)=0;
-    else
-        polarTerm(abs(eta)==1)=0;
-    end
-
-
-    N=[(sigma.*((xi.^2+sigma.*eta.^2.*(1+eta.^2-3.*sigma.*xi.^2))./xieta2_f.*Snm+eta.*eta_f.*dSnm)./xieta2_f.*dxiRnm - ...
-        xi.*(2*sigma.*eta./xieta2_f.*eta_f.*dSnm-(sigma.*c.^2.*eta2_f+eigenvalues).*Snm).*Rnm./xieta2_f + ...
-        polarTerm).*xi_f./xieta_f, ...
-        ((dSnm.*(-2*xi.^2.*xi2_f./xieta2_f.*Rnm+dRnm)./xieta2_f) - ...
-        sigma.*eta.*eta_f.*Snm.*(-2.*(dRnm+(sigma-3.*xi.^2).*Rnm)./xieta2_f+(sigma.*m.^2./xi2_f-c.^2.*xi2_f+eigenvalues).*Rnm)./xieta2_f + ...
-        sigma.*m.*eta.*Rnm.*sign(m).*dphiSnm./xi2_f)./xieta_f       , ...
-        1i*((sign(m).*dphiSnm.*(xieta2_f.*Rnm+xi.*xi2_f.*dxiRnm)+sigma.*m.*eta.*Rnm.*dSnm)./xieta2_f./xi_f)].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3])/c;
-
     M2=0;
     N2=0;
     M3=0;
     N3=0;
 else
-    
-    Rnm=R1nm+1i*R2nm;
-    dRnm=dR1nm+1i*dR2nm;
-    dxiRnm=dxiR1nm+1i*dxiR2nm;
-    
-    M=[sigma.*(1i.*m.*eta.*Snm.*Rnm)./(xi_f.*xieta_f),   -sign(m).*(1i.*xi.*dphiSnm.*Rnm)./(xieta_f),    xi_f.*(xi.*dSnm.*Rnm-eta_f.*sigma.*eta.*Snm.*dxiRnm)./xieta2_f].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3]);
-    %we consider m correct now!
-    polarTerm=m.*xi.*sign(m).*dphiSnm.*Rnm.*(1./xi2_f-1./xieta2_f)./eta_f;
-    if length(n)~=1
-        polarTerm(:,abs(eta)==1)=0;
-    else
-        polarTerm(abs(eta)==1)=0;
-    end
-    
-    N=[(sigma.*((xi.^2+sigma.*eta.^2.*(1+eta.^2-3.*sigma.*xi.^2))./xieta2_f.*Snm+eta.*eta_f.*dSnm)./xieta2_f.*dxiRnm - ...
-        xi.*(2*sigma.*eta./xieta2_f.*eta_f.*dSnm-(sigma.*c.^2.*eta2_f+eigenvalues).*Snm).*Rnm./xieta2_f + ...
-        polarTerm).*xi_f./xieta_f, ...
-        ((dSnm.*(-2*xi.^2.*xi2_f./xieta2_f.*Rnm+dRnm)./xieta2_f) - ...
-        sigma.*eta.*eta_f.*Snm.*(-2.*(dRnm+(sigma-3.*xi.^2).*Rnm)./xieta2_f+(sigma.*m.^2./xi2_f-c.^2.*xi2_f+eigenvalues).*Rnm)./xieta2_f + ...
-        sigma.*m.*eta.*Rnm.*sign(m).*dphiSnm./xi2_f)./xieta_f       , ...
-        1i*((sign(m).*dphiSnm.*(xieta2_f.*Rnm+xi.*xi2_f.*dxiRnm)+sigma.*m.*eta.*Rnm.*dSnm)./xieta2_f./xi_f)].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3])/c;
-   
-    Rnm=R1nm-1i*R2nm;
-    dRnm=dR1nm-1i*dR2nm;
-    dxiRnm=dxiR1nm-1i*dxiR2nm;
-    
-    M2=[sigma.*(1i.*m.*eta.*Snm.*Rnm)./(xi_f.*xieta_f),   -sign(m).*(1i.*xi.*dphiSnm.*Rnm)./(xieta_f),    xi_f.*(xi.*dSnm.*Rnm-eta_f.*sigma.*eta.*Snm.*dxiRnm)./xieta2_f].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3]);
-    %we consider m correct now!
-    polarTerm=m.*xi.*sign(m).*dphiSnm.*Rnm.*(1./xi2_f-1./xieta2_f)./eta_f;
-    if length(n)~=1
-        polarTerm(:,abs(eta)==1)=0;
-    else
-        polarTerm(abs(eta)==1)=0;
-    end
-    
-    N2=[(sigma.*((xi.^2+sigma.*eta.^2.*(1+eta.^2-3.*sigma.*xi.^2))./xieta2_f.*Snm+eta.*eta_f.*dSnm)./xieta2_f.*dxiRnm - ...
-        xi.*(2*sigma.*eta./xieta2_f.*eta_f.*dSnm-(sigma.*c.^2.*eta2_f+eigenvalues).*Snm).*Rnm./xieta2_f + ...
-        polarTerm).*xi_f./xieta_f, ...
-        ((dSnm.*(-2*xi.^2.*xi2_f./xieta2_f.*Rnm+dRnm)./xieta2_f) - ...
-        sigma.*eta.*eta_f.*Snm.*(-2.*(dRnm+(sigma-3.*xi.^2).*Rnm)./xieta2_f+(sigma.*m.^2./xi2_f-c.^2.*xi2_f+eigenvalues).*Rnm)./xieta2_f + ...
-        sigma.*m.*eta.*Rnm.*sign(m).*dphiSnm./xi2_f)./xieta_f       , ...
-        1i*((sign(m).*dphiSnm.*(xieta2_f.*Rnm+xi.*xi2_f.*dxiRnm)+sigma.*m.*eta.*Rnm.*dSnm)./xieta2_f./xi_f)].*repmat((-sign(m)).^m.*exp(1i*m.*phi),[1,3])/c;
+    M=Mreg+1i*Mout;
+    N=Nreg+1i*Nout;
+    M2=Mreg-1i*Mout;
+    % N of the second kind carries the phase (-sign(m)).^m, which is
+    % (-1)^m times the phase of the others.
+    N2=(-1).^m.*(Nreg-1i*Nout);
+    M3=Mreg;
+    N3=Nreg;
+end
 
-    M3=[sigma.*(1i.*m.*eta.*Snm.*R1nm)./(xi_f.*xieta_f),   -sign(m).*(1i.*xi.*dphiSnm.*R1nm)./(xieta_f),    xi_f.*(xi.*dSnm.*R1nm-eta_f.*sigma.*eta.*Snm.*dxiR1nm)./xieta2_f].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3]);
-    %we consider m correct now!
-    polarTerm=m.*xi.*sign(m).*dphiSnm.*R1nm.*(1./xi2_f-1./xieta2_f)./eta_f;
-    if length(n)~=1
-        polarTerm(:,abs(eta)==1)=0;
+end
+
+function [M,N]=regular_spherical(isProlate,c,n,m,weights,xi,eta,phi,xi_f,eta_f,xieta2_f,amplification,points,M,N)
+% Regular fields at the given points from their expansion in regular
+% spherical vector wavefunctions, sum_r w_r*sqrt(r(r+1))*[M_r,N_r], rotated
+% to spheroidal components. Each (mode, point) keeps the expansion when its
+% rounding amplification, sum|terms|/|field|, is below that of the
+% spheroidal assembly (about 1/(xi^2-sigma*eta^2), or 1/sqrt(xi^2-1) on
+% the prolate focal segment).
+sigma=2*isProlate-1;
+xi=xi(:); eta=eta(:); phi=phi(:); xi_f=xi_f(:); eta_f=eta_f(:);
+xieta2_f=xieta2_f(:); amplification=amplification(:).';
+np=numel(xi);
+modes=numel(n);
+
+% Spherical coordinates (radius in units of c/k) and the rotation from
+% (r,theta) to (xi,eta) components, all as products of positive factors.
+radius=sqrt(xi_f.^2.*eta_f.^2+xi.^2.*eta.^2);
+theta=atan2(xi_f.*eta_f,xi.*eta);
+a=(xi.*xi_f./(sqrt(xieta2_f).*radius)).';
+b=(sigma.*eta.*eta_f./(sqrt(xieta2_f).*radius)).';
+
+degrees=cell(modes,1); orders=degrees; values=degrees; rows=degrees;
+for k=1:modes
+    degrees{k}=weights{k}(:,1);
+    values{k}=weights{k}(:,2);
+    orders{k}=m(k)*ones(size(degrees{k}));
+    rows{k}=k*ones(size(degrees{k}));
+end
+[pairs,~,where]=unique([vertcat(degrees{:}),vertcat(orders{:})],'rows');
+W=sparse(vertcat(rows{:}),where,vertcat(values{:}),modes,size(pairs,1));
+
+[Ms,Ns]=vswf_vector(pairs(:,1),pairs(:,2),c*radius,theta,phi,3);
+scale=sqrt(pairs(:,1).*(pairs(:,1)+1));
+Ms=Ms.*scale;
+Ns=Ns.*scale;
+
+block=@(F,j) F(:,(j-1)*np+(1:np));
+rotate=@(F) [a.*block(F,1)+b.*block(F,2), b.*block(F,1)-a.*block(F,2), block(F,3)];
+Fm=W*Ms;
+Fn=W*Ns;
+largest=@(F) max(max(abs(block(F,1)),abs(block(F,2))),abs(block(F,3)));
+terms=max(largest(abs(W)*abs(Ms)),largest(abs(W)*abs(Ns)));
+field=max(largest(Fm),largest(Fn));
+use=terms<amplification.*field;
+Fm=rotate(Fm);
+Fn=rotate(Fn);
+
+for j=1:3
+    if modes==1
+        % a single mode is laid out [points x 3]
+        M(points(use),j)=Fm(1,(j-1)*np+find(use));
+        N(points(use),j)=Fn(1,(j-1)*np+find(use));
     else
-        polarTerm(abs(eta)==1)=0;
+        % modes are rows, components are blocks of point columns
+        columns=(j-1)*size(M,2)/3+points;
+        current=M(:,columns); replacement=block(Fm,j);
+        current(use)=replacement(use); M(:,columns)=current;
+        current=N(:,columns); replacement=block(Fn,j);
+        current(use)=replacement(use); N(:,columns)=current;
     end
-    
-    N3=[(sigma.*((xi.^2+sigma.*eta.^2.*(1+eta.^2-3.*sigma.*xi.^2))./xieta2_f.*Snm+eta.*eta_f.*dSnm)./xieta2_f.*dxiR1nm - ...
-        xi.*(2*sigma.*eta./xieta2_f.*eta_f.*dSnm-(sigma.*c.^2.*eta2_f+eigenvalues).*Snm).*R1nm./xieta2_f + ...
-        polarTerm).*xi_f./xieta_f, ...
-        ((dSnm.*(-2*xi.^2.*xi2_f./xieta2_f.*R1nm+dR1nm)./xieta2_f) - ...
-        sigma.*eta.*eta_f.*Snm.*(-2.*(dR1nm+(sigma-3.*xi.^2).*R1nm)./xieta2_f+(sigma.*m.^2./xi2_f-c.^2.*xi2_f+eigenvalues).*R1nm)./xieta2_f + ...
-        sigma.*m.*eta.*R1nm.*sign(m).*dphiSnm./xi2_f)./xieta_f       , ...
-        1i*((sign(m).*dphiSnm.*(xieta2_f.*R1nm+xi.*xi2_f.*dxiR1nm)+sigma.*m.*eta.*R1nm.*dSnm)./xieta2_f./xi_f)].*repmat((sign(m)).^m.*exp(1i*m.*phi),[1,3])/c;
-    
+end
+end
+
+function [M,N]=vwf_fields(R,D,g,phaseM,phaseN)
+% M and N for one radial function R and its natural derivative
+% D=xi*(xi^2-sigma)*dR/dxi. Terms singular at the focal set or on the axis
+% are written so that the vanishing factors (xi^2-sigma, 1-eta^2) multiply
+% rather than appear as differences.
+sigma=g.sigma; c=g.c; m=g.m; sm=g.sm; xi=g.xi; eta=g.eta;
+eta_f=g.eta_f; eta2_f=g.eta2_f; xi_f=g.xi_f; xi2_f=g.xi2_f;
+xieta_f=g.xieta_f; xieta2_f=g.xieta2_f;
+S=g.S; dS=g.dS; dpS=g.dpS; lambda=g.lambda;
+
+dR=D+(3*xi.^2-sigma).*R; % d/dxi(xi(xi^2-sigma)R)
+dxiR=D./(xi.*xi2_f);
+
+M=[sigma.*(1i.*m.*eta.*S.*R)./(xi_f.*xieta_f), ...
+    -sm.*(1i.*xi.*dpS.*R)./xieta_f, ...
+    xi_f.*(xi.*dS.*R-eta_f.*sigma.*eta.*S.*dxiR)./xieta2_f].*phaseM;
+
+% m*xi*dpS*R*(1/(xi^2-sigma)-1/(xi^2-sigma*eta^2))/sqrt(1-eta^2), with the
+% difference of reciprocals taken exactly; it vanishes on the axis.
+polarTerm=sigma.*m.*xi.*sm.*dpS.*R.*eta_f./(xi2_f.*xieta2_f);
+% (xi^2+sigma*eta^2*(1+eta^2-3*sigma*xi^2))/(xi^2-sigma*eta^2), likewise.
+fcoef=2*sigma.*eta.^2.*eta2_f./xieta2_f+(1-3*eta.^2);
+
+N=[(sigma.*(fcoef.*S+eta.*eta_f.*dS)./xieta2_f.*dxiR - ...
+    xi.*(2*sigma.*eta./xieta2_f.*eta_f.*dS-(sigma.*c.^2.*eta2_f+lambda).*S).*R./xieta2_f + ...
+    polarTerm).*xi_f./xieta_f, ...
+    ((dS.*(-2*xi.^2.*xi2_f./xieta2_f.*R+dR)./xieta2_f) - ...
+    sigma.*eta.*eta_f.*S.*(-2.*D./xieta2_f+(sigma.*m.^2./xi2_f-c.^2.*xi2_f+lambda).*R)./xieta2_f + ...
+    sigma.*m.*eta.*R.*sm.*dpS./xi2_f)./xieta_f, ...
+    1i*((sm.*dpS.*(xieta2_f.*R+D)+sigma.*m.*eta.*R.*dS)./xieta2_f./xi_f)].*phaseN/c;
 end

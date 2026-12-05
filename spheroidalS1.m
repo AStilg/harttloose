@@ -77,12 +77,23 @@ else
 %     end
 end
 
+% With c=0 the superposition is the identity: select rows instead of
+% multiplying by it.
+identity=c==0;
+if identity
+    rows=find(any(U,1));
+end
+
 %create storage for associated legendre functions:
 temp=legendrecol(r(end)+1+2,eta,abs(m),1);
 Y=temp(r-abs(m)+1,:);
 
 %compute Snm
-Snm=(-1).^(m).*(U*Y); %good.
+if identity
+    Snm=(-1).^(m).*Y(rows,:);
+else
+    Snm=(-1).^(m).*(U*Y); %good.
+end
 
 if nargout<2
     return;
@@ -109,11 +120,17 @@ end
 dtY =-(sqrt((nv-abs(m)+1).*(nv+abs(m)))/2 .* tempm(r-abs(m)+2-(m==0),:) ...
     - sqrt((nv-abs(m)).*(nv+abs(m)+1))/2 .* tempp(r-abs(m)+1,:));
 
-%compute dSnm
-dSnm=(-1).^(m).*(U*dtY); %good.
-
-%compute dphiSnm
-dphiSnm=(-1).^(m).*(U*dpY); %good.
+if identity
+    %compute dSnm
+    dSnm=(-1).^(m).*dtY(rows,:);
+    %compute dphiSnm
+    dphiSnm=(-1).^(m).*dpY(rows,:);
+else
+    %compute dSnm
+    dSnm=(-1).^(m).*(U*dtY); %good.
+    %compute dphiSnm
+    dphiSnm=(-1).^(m).*(U*dpY); %good.
+end
 
 if nargout==5
     temp=abs(U).^2.*r'.*(r'+1);

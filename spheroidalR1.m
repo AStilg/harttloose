@@ -1,4 +1,4 @@
-function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues);
+function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues,derivative);
 % spheroidalR1 - calculates the radial spheroidal
 % 				 wavefunctions, R_{nm}(c,\eta). Can output all 
 %                wavefunctions of same m and partiy.
@@ -10,6 +10,10 @@ function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues
 %
 % [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues)
 %
+% or
+%
+% [Rnm,dRnm]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues,'natural')
+%
 % Note: xi must be [N x (1 or 2)] of either: [xi(:)] or [xi(:),xifac(:)] where
 % xifac is sqrt(xi.^2-(2*isProlate-1)). xifac only has useful application to prolate
 % cases.
@@ -19,6 +23,13 @@ function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues
 % NOTE: The derivative is,
 %
 % dRnm_mod = \frac{d}{d\xi}(\xi(\xi^2\mp 1)R_{nm}(c,\eta))
+%
+% With derivative='natural' the second output is instead
+%
+% dRnm = \xi(\xi^2\mp 1)\frac{d}{d\xi}R_{nm}(c,\eta)
+%
+% computed directly. Near the focal set (xi->1 prolate, xi->0 oblate)
+% recovering it from dRnm_mod cancels, so prefer it there.
 %
 % NOTE: Two different series are used to generate prolate and oblate
 % spheroidalR1. Though both series are valid one is more convergent than
@@ -40,6 +51,14 @@ end
 
 if lower(allvalues)=='all'
     allvalues=true;
+end
+
+if nargin<7 || isempty(derivative)
+    derivative='modified';
+end
+natural=strcmpi(derivative,'natural');
+if ~natural && ~strcmpi(derivative,'modified')
+    error('derivative must be ''modified'' or ''natural''.')
 end
 
 m=abs(m);
@@ -65,6 +84,12 @@ if ~isProlate
     xi_arg=xi;
 end
 
+% Repeated radii (every point on one spheroidal surface, for example) give
+% identical columns: compute each distinct (xi, xi_arg) pair once.
+[~,distinct,expand]=unique([xi;xi_arg].','rows','stable');
+xi=xi(distinct);
+xi_arg=xi_arg(distinct);
+
 if ~allvalues
     U=(U((r==n),:));
     eigenvalues=eigenvalues((r==n));
@@ -74,6 +99,9 @@ else
 %         U(:,1)=0;
 %     end
 end
+
+% Phase-weighted superposition coefficients, shared by every sum below.
+phaseU=(1i).^(r'-n').*U;
 
 %compute all functions (for derivatives too)
 nv=[abs(m):r(end)+1].';
@@ -98,7 +126,7 @@ RJs=(besselNormalisation).*J(r-abs(m)+1,:);
 
 %compute Rnm
 if isProlate
-    Rnm=(xi./xi_arg).^(isOdd).*(((1i).^(r'-n').*U)*RJs)./spheroidalNormalisation;
+    Rnm=(xi./xi_arg).^(isOdd).*(phaseU*RJs)./spheroidalNormalisation;
     if m==0
         if isOdd
             Rnm(:,xi==1)=repmat((1i).^(n'+1).*(spherical_harmonic_normalisation(1,0)./spheroidalNormalisation).*U(:,1),[1,sum(xi==1)]); %hack
@@ -110,9 +138,9 @@ if isProlate
     end
 else
     if allvalues
-        oblsum=(((1i).^(r'-n').*U)*RJs);
+        oblsum=(phaseU*RJs);
     else %hack for sum 0?
-        oblsum=cumsum((((1i).^(r'-n').*U)).'.*RJs); %neumaiersum is alternative....
+        oblsum=cumsum(phaseU.'.*RJs); %neumaiersum is alternative....
         oblsum=oblsum(end,:);
     end
     Rnm=(((xi.^2)+1)./(xi.^2)).^(abs(m)/2).*oblsum./spheroidalNormalisation;
@@ -128,13 +156,21 @@ end
 %compute dRnm_mod
 if isProlate
     xifactor=(c.*xi.^2.*xi_arg);
-    xifactord=(-(1+isOdd)+(3+r).*xi.^2);
+    if natural
+        % the modified form less (3*xi.^2-1).*Rnm, term by term. r*xi^2-isOdd
+        % written so nothing cancels as xi->1.
+        xifactord=(r.*((xi-1).*(xi+1))+(r-isOdd));
+    else
+        xifactord=(-(1+isOdd)+(3+r).*xi.^2);
+    end
     
     RJs2=besselNormalisation.*(xifactord.*J(r-abs(m)+1,:)-xifactor.*J(r-abs(m)+2,:));
 
-    dRnm_mod=(xi./xi_arg).^(isOdd).*(((1i).^(r'-n').*U)*RJs2)./spheroidalNormalisation;
+    dRnm_mod=(xi./xi_arg).^(isOdd).*(phaseU*RJs2)./spheroidalNormalisation;
 
-    if m==0
+    if natural
+        dRnm_mod(:,xi==1)=0;
+    elseif m==0
         if isOdd
             dRnm_mod(:,xi==1)=2*Rnm(:,xi==1);
         end
@@ -143,12 +179,25 @@ if isProlate
     end
 else
     xifactor=(xi.*(1+xi.^2));
-    xifactord=((3.*xi.^2-(m-1)));
-    RJs2=(besselNormalisation).*((xifactor.*r./xi+xifactord).*J(r-abs(m)+1,:)-c*xifactor.*J(r-abs(m)+2,:));
-    dRnm_mod=(((xi.^2)+1)./(xi.^2)).^(abs(m)/2).*(((1i).^(r'-n').*U)*RJs2)./spheroidalNormalisation;
+    if natural
+        % the modified form less (3*xi.^2+1).*Rnm, term by term.
+        % (1+xi^2)r-m written so nothing cancels as xi->0.
+        RJs2=(besselNormalisation).*(((r-abs(m))+r.*xi.^2).*J(r-abs(m)+1,:)-c*xifactor.*J(r-abs(m)+2,:));
+    else
+        xifactord=((3.*xi.^2-(m-1)));
+        RJs2=(besselNormalisation).*((xifactor.*r./xi+xifactord).*J(r-abs(m)+1,:)-c*xifactor.*J(r-abs(m)+2,:));
+    end
+    dRnm_mod=(((xi.^2)+1)./(xi.^2)).^(abs(m)/2).*(phaseU*RJs2)./spheroidalNormalisation;
     
-    dRnm_mod(:,xi==0)=(1+isOdd)*Rnm(:,xi==0);
+    if natural
+        dRnm_mod(:,xi==0)=0;
+    else
+        dRnm_mod(:,xi==0)=(1+isOdd)*Rnm(:,xi==0);
+    end
 end
+
+Rnm=Rnm(:,expand);
+dRnm_mod=dRnm_mod(:,expand);
 
 % if ~allvalues
 %     Rnm=Rnm(:);
