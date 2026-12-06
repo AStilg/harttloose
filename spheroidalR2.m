@@ -1,4 +1,4 @@
-function [Rnm,dRnm_mod,eigenvalues,Rnm_full,sumz]=spheroidalR2(isProlate,n,m,c,xi,allvalues,derivative);
+function [Rnm,dRnm_mod,eigenvalues,Rnm_full,sumz]=spheroidalR2(isProlate,n,m,c,xi,allvalues,derivative,precision);
 % spheroidalR2 - calculates the radial spheroidal
 % wavefunctions, R_{nm}(c,\eta). Can output all wavefunctions of
 % same m and partiy.
@@ -35,6 +35,11 @@ function [Rnm,dRnm_mod,eigenvalues,Rnm_full,sumz]=spheroidalR2(isProlate,n,m,c,x
 %
 % NOTE: if allvalues, the last few rows are guaranteed to be wrong.
 %
+% For a single mode, append a decimal precision to refine the eigenvalue
+% and coefficients before evaluating the field in double precision.
+% Requires Symbolic Math Toolbox. See spheroidal_eigenpair.
+% Refined R2 supports the field, derivative and eigenvalue outputs.
+%
 % You must obtain/distribute a copy of the LICENSE with any derivations of this 
 % file along with the following message.
 %
@@ -67,16 +72,19 @@ m=abs(m);
 % derived parameters:
 xi=(xi(:).');
 isOdd=mod(n+abs(m),2);
-N=ceil(n+abs(c)+15);
-
-% compute superposition weights:
-[U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isOdd,abs(m),c,N);
-
-% Ifac=U0(r==n,r==nd);
-
+N=ceil(n+abs(double(c))+15);
+refine=nargin>=8 && ~isempty(precision);
+if refine
+    [U,r,eigenvalues]=refined_wave_coefficients(isProlate,n,m,c,precision,allvalues || nargout>=4);
+    c=double(c);
+    rowDegree=n;
+else
+    [U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isOdd,m,c,N);
+    rowDegree=r;
+end
 sigma=2*isProlate-1;
 nd=r.';
-I2=(1i).^(r.'-r).*U/2/pi;
+I2=(1i).^(r.'-rowDegree).*U/2/pi;
 
 % The historical full outputs need every degree for every radius.
 fullTables=nargout>=4;
@@ -84,7 +92,7 @@ fullTables=nargout>=4;
 if allvalues || fullTables
     rows=(1:numel(r)).';
 else
-    rows=find(r==n);
+    rows=find(rowDegree==n);
 end
 
 Rnm=zeros(numel(rows),numel(xi));
@@ -99,8 +107,8 @@ if isProlate
 else
     scale=4.5*abs(xi)+.5;
 end
-offset=floor((r(rows)-m)./scale/2);
-cols=max(1,rows-offset-1);
+offset=floor((rowDegree(rows)-m)./scale/2);
+cols=max(1,(rowDegree(rows)-r(1))/2-offset);
 
 % The integrand y_d(c*r)P_d over the angle is nearly singular where the
 % spherical radius r is smallest (eta=0 prolate, eta=1 oblate). With delta
@@ -147,7 +155,7 @@ for g=unique(rule)
         [product,dtable]=radial_tables(X(:),repmat(eta,nb,1), ...
             repmat(sth,nb,1),nd(1:degrees),m,c,sigma,natural);
 
-        selected=rows+numel(r)*(cols(:,batch)-1);
+        selected=rows+size(U,1)*(cols(:,batch)-1);
         if fullTables
             for j=1:nb
                 k=batch(j);

@@ -1,4 +1,4 @@
-function [Snm,dSnm,dphiSnm,eigenvalues,Norm]=spheroidalS1(isProlate,n,m,c,eta,allvalues);
+function [Snm,dSnm,dphiSnm,eigenvalues,Norm]=spheroidalS1(isProlate,n,m,c,eta,allvalues,precision);
 % spheroidalS1 - calculates the normalised angular spheroidal
 %				wavefunctions, \bar S_{nm}(c,\eta). Can output all
 %				wavefunctions of same m and partiy.
@@ -21,6 +21,10 @@ function [Snm,dSnm,dphiSnm,eigenvalues,Norm]=spheroidalS1(isProlate,n,m,c,eta,al
 %
 % NOTE: if allvalues, the last few rows are guaranteed to be wrong.
 %
+% For a single mode, append a decimal precision to refine the eigenvalue
+% and coefficients before evaluating the field in double precision.
+% Requires Symbolic Math Toolbox. See spheroidal_eigenpair.
+%
 % You must obtain/distribute a copy of the LICENSE with any derivations of this 
 % file along with the following message.
 %
@@ -28,8 +32,6 @@ function [Snm,dSnm,dphiSnm,eigenvalues,Norm]=spheroidalS1(isProlate,n,m,c,eta,al
 % Copyright (C) The University of Queensland.
 % This file is part of HARTTloose.
 % The LICENSE can be obtained at: https://github.com/AStilg/harttloose/blob/main/LICENSE
-
-debug=false;
 
 if nargin<6
     allvalues=false;
@@ -50,31 +52,22 @@ end
 % derived parameters:
 eta=eta(:).';
 isodd=mod(n+abs(m),2);
-N=ceil(n+abs(c)+15);
-
-% compute superposition weights:
-if c~=0
-    [U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isodd,abs(m),c,N);
+if nargin>=7 && ~isempty(precision)
+    [U,r,eigenvalues]=refined_wave_coefficients(isProlate,n,m,c,precision,allvalues);
+    c=double(c);
 else
-    U=eye(N+1);
-    r=2*[0:N]'+isodd+abs(m);
-    eigenvalues=r.*(r+1);
-end
-
-if debug
-    figure
-    imagesc(r',r,angle(U))
-end
-
-if ~allvalues
-    U=(U((r==n),:));
-    eigenvalues=eigenvalues((r==n));
-else
-    
-%     n=r';
-%     if (m==0)
-%         U(:,1)=0;
-%     end
+    N=ceil(n+abs(c)+15);
+    if c~=0
+        [U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isodd,m,c,N);
+    else
+        U=eye(N+1);
+        r=2*(0:N)'+isodd+m;
+        eigenvalues=r.*(r+1);
+    end
+    if ~allvalues
+        U=U(r==n,:);
+        eigenvalues=eigenvalues(r==n);
+    end
 end
 
 % With c=0 the superposition is the identity: select rows instead of

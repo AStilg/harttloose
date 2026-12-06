@@ -1,4 +1,4 @@
-function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues,derivative);
+function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues,derivative,precision);
 % spheroidalR1 - calculates the radial spheroidal
 % 				 wavefunctions, R_{nm}(c,\eta). Can output all 
 %                wavefunctions of same m and partiy.
@@ -37,6 +37,10 @@ function [Rnm,dRnm_mod,eigenvalues]=spheroidalR1(isProlate,n,m,c,xi_in,allvalues
 %
 % NOTE: if allvalues, the last few rows are guaranteed to be wrong.
 %
+% For a single mode, append a decimal precision to refine the eigenvalue
+% and coefficients before evaluating the field in double precision.
+% Requires Symbolic Math Toolbox. See spheroidal_eigenpair.
+%
 % You must obtain/distribute a copy of the LICENSE with any derivations of this 
 % file along with the following message.
 %
@@ -70,11 +74,19 @@ end
 
 xi=xi_in(:,1).';
 isOdd=mod(n+abs(m),2);
-N=ceil(n+abs(c)+15);
-
-% compute superposition weights:
-
-[U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isOdd,abs(m),c,N);
+if nargin>=8 && ~isempty(precision)
+    [U,r,eigenvalues]=refined_wave_coefficients(isProlate,n,m,c,precision,allvalues);
+    c=double(c);
+else
+    N=ceil(n+abs(c)+15);
+    [U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isOdd,m,c,N);
+    if allvalues
+        n=r';
+    else
+        U=U(r==n,:);
+        eigenvalues=eigenvalues(r==n);
+    end
+end
 
 xi_arg=sqrt((1+xi).*(-1+xi));
 if size(xi_in,2)==2
@@ -89,16 +101,6 @@ end
 [~,distinct,expand]=unique([xi;xi_arg].','rows','stable');
 xi=xi(distinct);
 xi_arg=xi_arg(distinct);
-
-if ~allvalues
-    U=(U((r==n),:));
-    eigenvalues=eigenvalues((r==n));
-else
-    n=r';
-%     if (m==0)
-%         U(:,1)=0;
-%     end
-end
 
 % Phase-weighted superposition coefficients, shared by every sum below.
 phaseU=(1i).^(r'-n').*U;

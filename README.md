@@ -48,6 +48,7 @@ All main toolbox functions come with some sort of help message that describes wh
   - ``bsc_plane_spheroidal``
   - ``bsc_bessel_spheroidal``
 - Mode transformation functions:
+  - ``spheroidal_eigenpair`` - Computes one real-parameter separation eigenvalue and its normalized Legendre coefficients with MATLAB's Symbolic Math Toolbox. For example, `[lambda,u,degrees] = spheroidal_eigenpair(true,240,12,200,50)` requests 50 decimal digits. Pass an exact symbolic expression for `c` when its value is known beyond double precision. The single-mode field routines accept the same precision as a final argument, for example `spheroidalS1(true,240,12,200,0.375,false,50)` or `spheroidalR1(true,240,12,200,1.5,false,'natural',50)`. They round the refined coefficients to double before evaluating the fields.
   - ``spheroidal_u_coefficients`` - The fundamental routine that allows the toolbox to function. It is responsible for solving the spheroidal eigenvalue problem and generating the basis weights.
   - ``spheroidal_expansion`` - Generates the vector mode transformation between spherical-and-spheroidal wavefunctions.
   - ``spherical_to_spheroidal`` - Enables *ott* T-matrix and beam shape coefficients (the data) to be converted to spheroidal coefficients.
