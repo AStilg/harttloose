@@ -169,7 +169,14 @@ for ii=1:length(uniq_m)
             %as this part is SLOW, we will only calculate for unique values
             %of xi
             [uxi,~,ic]=unique(xi);
-            [R2nmt,dR2nmt]=spheroidalR2(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,uxi,'through-n','natural');
+            % Only degrees through nmax are used, so ask the quadrature
+            % behind spheroidalR2 for those rows alone rather than all of
+            % them (spheroidalR2(...,true,'natural') with the same N).
+            nThrough=nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj);
+            N2=ceil(nThrough+abs(double(c))+15);
+            [U2,r2,lambda2]=spheroidal_u_coefficients(isProlate,parities_for_m(jj),uniq_m(ii),c,N2);
+            [R2nmt,dR2nmt]=spheroidal_radial_quadrature(2,isProlate,U2,r2,r2,find(r2<=nThrough), ...
+                uniq_m(ii),c,uxi(:).',N2,true,true,false,false,lambda2);
             
             R2nm(find_um(find_parity),:)=R2nmt(indx,ic);
             dR2nm(find_um(find_parity),:)=dR2nmt(indx,ic);

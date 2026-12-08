@@ -1,4 +1,16 @@
 function [radial,polar] = spheroidal_polar_rotation(isProlate,xi,eta,xifac,etafac,theta)
+% spheroidal_polar_rotation - components of the xi unit vector in the
+%                             spherical (r,theta) basis.
+%
+% USAGE:
+%
+% [radial,polar]=spheroidal_polar_rotation(isProlate,xi,eta,xifac,etafac,theta)
+%
+% xifac and etafac are the factors rtp2xietaphi returns. theta,
+% the spherical polar angle, fixes the basis at the origin, the foci and
+% the oblate rim, where the xi direction is not defined. Used by
+% rtpv2xietaphiv and xietaphiv2rtpv.
+%
 % The xi unit vector projected onto the spherical (r,theta) basis is
 % proportional to [xi*xifac, sigma*eta*etafac]. Scale before multiplying
 % so far-field points retain the small polar component without overflow.

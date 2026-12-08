@@ -14,9 +14,6 @@ function [Rnm,dRnm_mod,eigenvalues,Rnm_full,sumz]=spheroidalR2(isProlate,n,m,c,x
 %
 % [Rnm,dRnm]=spheroidalR2(isProlate,n,m,c,xi,allvalues,'natural')
 %
-% Pass 'through-n' for all degrees of the requested parity up to n.
-% This retains the full angular expansion used by the quadrature.
-%
 % valid input arguments:
 % prolate: xi>1.
 % oblate: xi>0.
@@ -55,8 +52,7 @@ if nargin<6
     allvalues=false;
 end
 
-throughN=strcmpi(allvalues,'through-n');
-if throughN || strcmpi(allvalues,'all')
+if lower(allvalues)=='all'
     allvalues=true;
 end
 
@@ -89,9 +85,7 @@ end
 % The historical full outputs need every degree for every radius.
 fullTables=nargout>=4;
 
-if throughN && ~fullTables
-    rows=find(r<=n);
-elseif allvalues || fullTables
+if allvalues || fullTables
     rows=(1:numel(r)).';
 else
     rows=find(rowDegree==n);
@@ -100,11 +94,8 @@ end
 % Every degree d of the angular expansion gives R_n; the quadrature takes
 % the most trustworthy for each row and radius.
 [Rnm,dRnm_mod,Rnm_full,sumz]=spheroidal_radial_quadrature(2,isProlate,U,r, ...
-    rowDegree,rows,m,c,xi,N,natural,nargout>=2,fullTables,nargout>=5);
-if throughN && fullTables
-    Rnm=Rnm(r<=n,:);
-    dRnm_mod=dRnm_mod(r<=n,:);
-elseif ~allvalues && numel(rows)>1
+    rowDegree,rows,m,c,xi,N,natural,nargout>=2,fullTables,nargout>=5,eigenvalues);
+if ~allvalues && numel(rows)>1
     Rnm=Rnm(r==n,:);
     dRnm_mod=dRnm_mod(r==n,:);
 end

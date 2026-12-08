@@ -1,7 +1,25 @@
-function [R,dR,values,sumz]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowDegree,rows,m,c,xi,N,natural,wantDerivative,fullTables,wantSumz)
+function [R,dR,values,sumz]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowDegree,rows,m,c,xi,N,natural,wantDerivative,fullTables,wantSumz,eigenvalues)
 % spheroidal_radial_quadrature - radial spheroidal functions of the first
-% (kind=1) or second (kind=2) kind from the angular integral of spherical
-% wavefunctions, for spheroidalR1 and spheroidalR2.
+%                               (kind=1) or second (kind=2) kind from the
+%                               angular integral of spherical wavefunctions.
+%
+% USAGE:
+%
+% [R,dR]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowDegree,rows,m,c,xi)
+%
+% or
+%
+% [R,dR,values,sumz]=spheroidal_radial_quadrature(kind,isProlate,U,r, ...
+%     rowDegree,rows,m,c,xi,N,natural,wantDerivative,fullTables,wantSumz, ...
+%     eigenvalues)
+%
+% For example, R2 for every degree of one parity:
+%
+% [U,r]=spheroidal_u_coefficients(isProlate,isOdd,m,c);
+% [R2,dR2]=spheroidal_radial_quadrature(2,isProlate,U,r,r,1:numel(r),m,c,xi);
+%
+% spheroidalR1 and spheroidalR2 use this; it is the method behind R2 and
+% the fallback for R1 where its Bessel series cancels.
 %
 % The spherical wavefunction z_d(c*r)P_d(cos theta') of degree d, projected
 % on the angular function S_n at fixed xi, is I2(n,d)*R_n(xi), with
@@ -10,9 +28,20 @@ function [R,dR,values,sumz]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowD
 % U, r            -- coefficients and degrees from spheroidal_u_coefficients
 %                    (or a refined row); rowDegree the degree of each row.
 % rows            -- rows of U to evaluate.
-% xi              -- row of radii. N sets the number of quadrature nodes.
-% natural         -- derivative xi*(xi^2-sigma)*dR/dxi, else the modified one.
-% fullTables      -- tabulate every degree (historical spheroidalR2 outputs).
+% m, c            -- azimuthal mode and size parameter.
+% xi              -- radii (taken as a row).
+% N               -- sets the number of angular nodes, 3*(N+1).
+%                    Default numel(r)-1, as spheroidalR2 uses.
+% natural         -- derivative xi*(xi^2-sigma)*dR/dxi, else (default) the
+%                    modified one of spheroidalR2.
+% wantDerivative  -- compute dR. Default: when it is requested.
+% fullTables      -- tabulate every degree (historical spheroidalR2
+%                    outputs). Default false.
+% wantSumz        -- fill sumz. Default: when it is requested.
+% eigenvalues     -- eigenvalue of each row of U, as spheroidal_u_coefficients
+%                    returns them. Optional; with them, oblate R2 below
+%                    xi=1/64 is continued from xi=1/64 along the radial
+%                    equation, which is more accurate there.
 %
 % R, dR are numel(rows) x numel(xi). values holds every degree's estimate
 % at the last radius evaluated; sumz the unnormalised table at every radius.
@@ -24,6 +53,57 @@ function [R,dR,values,sumz]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowD
 % Copyright (C) The University of Queensland.
 % This file is part of HARTTloose.
 % The LICENSE can be obtained at: https://github.com/AStilg/harttloose/blob/main/LICENSE
+
+if nargin<10 || isempty(N)
+    N=numel(r)-1;
+end
+if nargin<11 || isempty(natural)
+    natural=false;
+end
+if nargin<12 || isempty(wantDerivative)
+    wantDerivative=nargout>=2;
+end
+if nargin<13 || isempty(fullTables)
+    fullTables=false;
+end
+if nargin<14 || isempty(wantSumz)
+    wantSumz=nargout>=4;
+end
+xi=xi(:).';
+
+% Near the focal disk the oblate coordinates are nearly cylindrical and xi
+% passes smoothly through the disk: xi=0 is an ordinary point of the radial
+% equation, whose only singular points are xi=+-i (the focal ring). R2 is
+% analytic there, but the spherical multipoles behind the quadrature are
+% centred on the disk and become nearly singular as xi->0. So evaluate the
+% quadrature at xi=1/64, where it is accurate, and continue inward.
+nearDisk=1/64;
+if kind==2 && ~isProlate && nargin>=15 && ~isempty(eigenvalues) ...
+        && ~fullTables && ~wantSumz && any(xi<nearDisk)
+    near=xi<nearDisk;
+    [Rfar,dRfar]=spheroidal_radial_quadrature(kind,isProlate,U,r,rowDegree,rows, ...
+        m,c,[xi(~near),nearDisk],N,true,true,false,false);
+    [Rnear,dRnear]=continue_to_disk(Rfar(:,end),dRfar(:,end),nearDisk,xi(near), ...
+        eigenvalues(rows)-c.^2,m,c,natural);
+    R=zeros(numel(rows),numel(xi));
+    R(:,~near)=Rfar(:,1:end-1);
+    R(:,near)=Rnear;
+    dR=[];
+    if wantDerivative
+        dRfar=dRfar(:,1:end-1);
+        if ~natural
+            % modified derivative d/dxi(xi*(xi^2+1)*R)
+            farXi=xi(~near);
+            dRfar=dRfar+(3*farXi.^2+1).*Rfar(:,1:end-1);
+        end
+        dR=R;
+        dR(:,~near)=dRfar;
+        dR(:,near)=dRnear;
+    end
+    values=[];
+    sumz=[];
+    return
+end
 
 sigma=2*isProlate-1;
 nd=r(:).';
@@ -119,6 +199,87 @@ end
 values=reshape(values(:,end,:),nr,degrees);
 R=Rnm;
 dR=dRnm_mod;
+end
+
+function [R,dR]=continue_to_disk(R0,P0,xi0,targets,lambda,m,c,natural)
+% Oblate radial functions at targets<xi0 from R and the natural derivative
+% P=xi*(xi^2+1)*dR/dxi at xi0, by Taylor steps along
+% (s*R')'=(lambda-c^2*xi^2-m^2/s)*R with s=xi^2+1. lambda (one per row) is
+% the unshifted eigenvalue. Multiplied by s this has polynomial
+% coefficients, s^2*R''+2*xi*s*R'-(lambda*s-c^2*xi^2*s-m^2)*R=0, so the
+% Taylor coefficients follow from a short recurrence. Steps are short
+% enough (kappa*h<=1) that each series converges quickly without
+% cancellation; kappa bounds the local wavenumber.
+lambda=lambda(:);
+kappa=abs(c)+sqrt(max(abs(lambda)))+m+1;
+[targets,order]=sort(targets(:).','descend');
+R=zeros(numel(R0),numel(targets));
+dR=R;
+x=xi0;
+value=R0(:);
+slope=P0(:)./(xi0.*(xi0.^2+1)); % dR/dxi
+for k=1:numel(targets)
+    span=x-targets(k);
+    steps=max(1,ceil(span*kappa));
+    h=span/steps;
+    for step=1:steps
+        [value,slope]=taylor_step(value,slope,x,-h,lambda,m,c);
+        x=x-h;
+    end
+    x=targets(k); % no drift
+    R(:,order(k))=value;
+    if natural
+        dR(:,order(k))=x.*(x.^2+1).*slope;
+    else
+        dR(:,order(k))=(3*x.^2+1).*value+x.*(x.^2+1).*slope;
+    end
+end
+end
+
+function [value,slope]=taylor_step(value,slope,x0,h,lambda,m,c)
+% One Taylor step of the oblate radial equation from x0 to x0+h, in the
+% scaled variable tau=(xi-x0)/h: R=sum_k b(:,k+1).*tau.^k, evaluated at
+% tau=1. Polynomial coefficients in tau (ascending powers):
+s=[x0^2+1,2*x0*h,h^2];                 % xi^2+1
+A=conv(s,s);                           % s^2
+B=2*h*conv([x0,h],s);                  % h*2*xi*s
+xi2s=conv(conv([x0,h],[x0,h]),s);      % xi^2*s
+% C=-h^2*(lambda*s-c^2*xi^2*s-m^2), one row per mode
+C=-h^2*(lambda.*[s,0,0]-c.^2.*xi2s-[m^2,0,0,0,0]);
+terms=80;
+b=zeros(numel(value),terms+1);
+b(:,1)=value;
+b(:,2)=h*slope;
+size0=abs(b(:,1))+abs(b(:,2));
+quiet=0;
+for k=0:terms-2
+    % coefficient of tau^k, solved for b_{k+2}
+    acc=zeros(numel(value),1);
+    for j=1:min(4,k+2)
+        if k-j+2>=0
+            acc=acc+A(j+1)*(k-j+2)*(k-j+1)*b(:,k-j+3);
+        end
+    end
+    for j=0:min(3,k+1)
+        acc=acc+B(j+1)*(k-j+1)*b(:,k-j+2);
+    end
+    for j=0:min(4,k)
+        acc=acc+C(:,j+1).*b(:,k-j+1);
+    end
+    b(:,k+3)=-acc/(A(1)*(k+2)*(k+1));
+    if all(abs(b(:,k+3))<=eps*size0)
+        quiet=quiet+1;
+        if quiet>=3
+            b=b(:,1:k+3);
+            break
+        end
+    else
+        quiet=0;
+    end
+end
+powers=0:size(b,2)-1;
+value=sum(b,2);
+slope=(b*powers.')/h;
 end
 
 function [estimates,pick]=degree_estimates(Wt,absWt,table,neta,nr,nb,degrees,I2rows)

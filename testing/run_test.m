@@ -27,9 +27,9 @@ end
 for test=struct('prolate',{false,true},'m',{20,0},'xi',{[0.02;0.5;2;20],1.02})
     nThrough=test.m+230;
     [r1,dr1]=spheroidalR1(test.prolate,nThrough,test.m,200,test.xi,true,'natural');
-    [r2,dr2]=spheroidalR2(test.prolate,nThrough,test.m,200,test.xi,'through-n','natural');
-    k=size(r2,1);
-    wronskian=r1(1:k,:).*dr2-dr1(1:k,:).*r2;
+    [r2,dr2]=spheroidalR2(test.prolate,nThrough,test.m,200,test.xi,true,'natural');
+    k=(nThrough-test.m)/2+1;
+    wronskian=r1(1:k,:).*dr2(1:k,:)-dr1(1:k,:).*r2(1:k,:);
     assert(max(abs(wronskian./(test.xi.'/200)-1),[],'all') < 1e-9)
 end
 warn_state=false;
