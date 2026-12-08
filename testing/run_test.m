@@ -671,84 +671,65 @@ m0=randi(7)-1;
 n0=m0+randi(2)-1;
 
 
-u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,10);
+% compare fields, not fitted coefficients: the fits are ill-conditioned
+% (for m=0 the degree-0 M is zero) and spheroidalvwf answers in the unit
+% vectors of its own c, so convert every field to cartesian.
+c3=c2/2;
+xep3=xyz2xietaphi(isProlate,c3,xyz2);
+
+u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,20);
+u3=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c3,20);
 
 n=n0+[0:2:2*(size(u,1)-1)];
 m=m0*ones(size(n));
 
 [M0,N0]=spheroidalvwf(isProlate,n,m,c,xep(:,1),xep(:,2),xep(:,3),htype);
-% we know that this will couple to odd ns of a different c
-
 [M,N]=spheroidalvwf(isProlate,n,m,c2,xep2(:,1),xep2(:,2),xep2(:,3),htype);
+[M3,N3]=spheroidalvwf(isProlate,n(1:7),m(1:7),c3,xep3(:,1),xep3(:,2),xep3(:,3),htype);
+M0=vwf_xyz(isProlate,c,M0,xep);
+N0=vwf_xyz(isProlate,c,N0,xep);
+M=vwf_xyz(isProlate,c2,M,xep2);
+N=vwf_xyz(isProlate,c2,N,xep2);
+M3=vwf_xyz(isProlate,c3,M3,xep3);
+N3=vwf_xyz(isProlate,c3,N3,xep3);
 
-UcouplingM0=real(M.'\M0.');
-UcouplingN0=real(N.'\N0.');
+% spheroidal mode n is sum_r i^(r-n)*u(n,r) times spherical mode r.
+uf=(-1).^([1:size(u,2)]+[1:size(u,1)]');
+uT=uf.*u;
+ud3=uf.*(u3*u');
 
-uT=u(:,1:size(UcouplingM0,2));
-% note: sign BS here...
-uf=(-1).^([1:size(uT,2)]+[1:size(uT,1)]');
+%error of the first 7 modes relative to the largest of them
+field_error=@(F,target) sqrt(sum(abs(F(1:7,:)-target(1:7,:)).^2,2))./max(sqrt(sum(abs(target(1:7,:)).^2,2)));
+tolerance=1e-8;
 
-uT=(uf.*uT);
-
-mean_difference_in_absU=abs(mean((uT)-(UcouplingM0)));
-
-if any(mean_difference_in_absU(:,1:7)>15e-5*c2)
+if any(field_error(uT.'*M,M0)>tolerance)
     warning(['test ' num2str(testnum) 'a: Prolate |U| matrix for c2=' num2str(c2) ' failed.']);
     warn_state=true;
 else
     disp(['test ' num2str(testnum) 'a: Prolate |U| matrix for c2=' num2str(c2) ' passed.']);
 end
 
-M0u=uT*M0;
-N0u=uT*N0;
-
-
-UcouplingMc2=real(M0u.'\M.');
-UcouplingNc2=real(N0u.'\N.');
-
-col_error_M=sqrt(sum(abs(UcouplingMc2-eye(size(UcouplingMc2))).^2));
-col_error_N=sqrt(sum(abs(UcouplingNc2-eye(size(UcouplingNc2))).^2));
-
-if any(col_error_M(:,1:7)>15e-5*c2)
+if any(field_error(uT*M0,M)>tolerance)
     warning(['test ' num2str(testnum) 'b: Prolate conversion not equal for, M, c2=' num2str(c2) ', test failed.']);
     warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'b: Prolate conversion approximately equal for, M, c2=' num2str(c2) ', test passed.']);
+    disp(['test ' num2str(testnum) 'b: Prolate conversion equal for, M, c2=' num2str(c2) ', test passed.']);
 end
 
-if any(col_error_N(:,1:7)>15e-5*c2*10)
+if any(field_error(uT*N0,N)>tolerance)
     warning(['test ' num2str(testnum) 'c: Prolate conversion not equal for, N, c2=' num2str(c2) ', test failed.']);
     warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'c: Prolate conversion approximately equal for, N, c2=' num2str(c2) ', test passed.']);
+    disp(['test ' num2str(testnum) 'c: Prolate conversion equal for, N, c2=' num2str(c2) ', test passed.']);
 end
 
-c3=c2/2;
-
-xep3=xyz2xietaphi(isProlate,c3,xyz2);
-
-[M3,N3]=spheroidalvwf(isProlate,n,m,c3,xep3(:,1),xep3(:,2),xep3(:,3),htype);
-
-u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,20);
-u3=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c3,20);
-
-UcouplingM3=real(M.'\M3.');
-UcouplingN3=real(N.'\N3.');
-
-ud3=u3*u';
-
-uf=(-1).^([1:size(ud3,2)]+[1:size(ud3,1)]');
-
-ud3=(uf.*ud3);
-
-mean_difference_in_absU=abs(mean((ud3(1:size(UcouplingM3,1),1:size(UcouplingM3,2)))-(UcouplingM3)));
-
-if any(mean_difference_in_absU(:,1:7)>15e-5*c3*c2*10)
-    warning(['test ' num2str(testnum) 'd: Prolate conversion not? OK(?) for c2=' num2str(c2) ' to c3=' num2str(c3) ', test failed. NOTE THIS WARNING IS NOT NECESSARILY INDICATIVE OF A PROBLEM AS THIS CAN FAIL FOR REASONS THAT ARE UNRELATED TO IMPLEMENTATION.']);
+if any([field_error(ud3(1:7,:)*M,M3);field_error(ud3(1:7,:)*N,N3)]>tolerance)
+    warning(['test ' num2str(testnum) 'd: Prolate conversion not equal for c2=' num2str(c2) ' to c3=' num2str(c3) ', test failed.']);
     warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'd: Prolate conversion OK(?) for c2=' num2str(c2) ' to c3=' num2str(c3) ', test passed.']);
+    disp(['test ' num2str(testnum) 'd: Prolate conversion equal for c2=' num2str(c2) ' to c3=' num2str(c3) ', test passed.']);
 end
+
 
 %% do the same for oblate:
 
@@ -781,84 +762,65 @@ m0=randi(7)-1;
 n0=m0+randi(2)-1;
 
 
-u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,10);
+% compare fields, not fitted coefficients: the fits are ill-conditioned
+% (for m=0 the degree-0 M is zero) and spheroidalvwf answers in the unit
+% vectors of its own c, so convert every field to cartesian.
+c3=c2/2;
+xep3=xyz2xietaphi(isProlate,c3,xyz2);
+
+u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,20);
+u3=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c3,20);
 
 n=n0+[0:2:2*(size(u,1)-1)];
 m=m0*ones(size(n));
 
 [M0,N0]=spheroidalvwf(isProlate,n,m,c,xep(:,1),xep(:,2),xep(:,3),htype);
-% we know that this will couple to odd ns of a different c
-
 [M,N]=spheroidalvwf(isProlate,n,m,c2,xep2(:,1),xep2(:,2),xep2(:,3),htype);
+[M3,N3]=spheroidalvwf(isProlate,n(1:7),m(1:7),c3,xep3(:,1),xep3(:,2),xep3(:,3),htype);
+M0=vwf_xyz(isProlate,c,M0,xep);
+N0=vwf_xyz(isProlate,c,N0,xep);
+M=vwf_xyz(isProlate,c2,M,xep2);
+N=vwf_xyz(isProlate,c2,N,xep2);
+M3=vwf_xyz(isProlate,c3,M3,xep3);
+N3=vwf_xyz(isProlate,c3,N3,xep3);
 
-UcouplingM0=real(M.'\M0.');
-UcouplingN0=real(N.'\N0.');
+% spheroidal mode n is sum_r i^(r-n)*u(n,r) times spherical mode r.
+uf=(-1).^([1:size(u,2)]+[1:size(u,1)]');
+uT=uf.*u;
+ud3=uf.*(u3*u');
 
-uT=u(:,1:size(UcouplingM0,2));
-% note: sign BS here...
-uf=(-1).^([1:size(uT,2)]+[1:size(uT,1)]');
+%error of the first 7 modes relative to the largest of them
+field_error=@(F,target) sqrt(sum(abs(F(1:7,:)-target(1:7,:)).^2,2))./max(sqrt(sum(abs(target(1:7,:)).^2,2)));
+tolerance=1e-8;
 
-uT=(uf.*uT);
-
-mean_difference_in_absU=abs(mean((uT)-(UcouplingM0)));
-
-if any(mean_difference_in_absU(:,1:7)>15e-5*c2)
+if any(field_error(uT.'*M,M0)>tolerance)
     warning(['test ' num2str(testnum) 'a: Oblate |U| matrix for c2=' num2str(c2) ' failed.']);
     warn_state=true;
 else
     disp(['test ' num2str(testnum) 'a: Oblate |U| matrix for c2=' num2str(c2) ' passed.']);
 end
 
-M0u=uT*M0;
-N0u=uT*N0;
-
-
-UcouplingMc2=real(M0u.'\M.');
-UcouplingNc2=real(N0u.'\N.');
-
-col_error_M=sqrt(sum(abs(UcouplingMc2-eye(size(UcouplingMc2))).^2));
-col_error_N=sqrt(sum(abs(UcouplingNc2-eye(size(UcouplingNc2))).^2));
-
-if any(col_error_M(:,1:7)>15e-5*c2)
+if any(field_error(uT*M0,M)>tolerance)
     warning(['test ' num2str(testnum) 'b: Oblate conversion not equal for, M, c2=' num2str(c2) ', test failed.']);
     warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'b: Oblate conversion approximately equal for, M, c2=' num2str(c2) ', test passed.']);
+    disp(['test ' num2str(testnum) 'b: Oblate conversion equal for, M, c2=' num2str(c2) ', test passed.']);
 end
 
-if any(col_error_N(:,1:7)>15e-5*c2*10)
+if any(field_error(uT*N0,N)>tolerance)
     warning(['test ' num2str(testnum) 'c: Oblate conversion not equal for, N, c2=' num2str(c2) ', test failed.']);
     warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'c: Oblate conversion approximately equal for, N, c2=' num2str(c2) ', test passed.']);
+    disp(['test ' num2str(testnum) 'c: Oblate conversion equal for, N, c2=' num2str(c2) ', test passed.']);
 end
 
-c3=c2/2;
-
-xep3=xyz2xietaphi(isProlate,c3,xyz2);
-
-[M3,N3]=spheroidalvwf(isProlate,n,m,c3,xep3(:,1),xep3(:,2),xep3(:,3),htype);
-
-u=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c2,20);
-u3=spheroidal_u_coefficients(isProlate,mod(n0(1)+m0(1),2),m0(1),c3,20);
-
-UcouplingM3=real(M.'\M3.');
-UcouplingN3=real(N.'\N3.');
-
-ud3=u3*u';
-
-uf=(-1).^([1:size(ud3,2)]+[1:size(ud3,1)]');
-
-ud3=(uf.*ud3);
-
-mean_difference_in_absU=abs(mean((ud3(1:size(UcouplingM3,1),1:size(UcouplingM3,2)))-(UcouplingM3)));
-
-if any(mean_difference_in_absU(:,1:7)>15e-5*c3*c2*10)
-    warning(['test ' num2str(testnum) 'd: Oblate conversion not? OK(?) for c2=' num2str(c2) ' to c3=' num2str(c3) ', test failed. NOTE THIS WARNING IS NOT NECESSARILY INDICATIVE OF A PROBLEM AS THIS CAN FAIL FOR REASONS THAT ARE UNRELATED TO IMPLEMENTATION.']);
-    % warn_state=true;
+if any([field_error(ud3(1:7,:)*M,M3);field_error(ud3(1:7,:)*N,N3)]>tolerance)
+    warning(['test ' num2str(testnum) 'd: Oblate conversion not equal for c2=' num2str(c2) ' to c3=' num2str(c3) ', test failed.']);
+    warn_state=true;
 else
-    disp(['test ' num2str(testnum) 'd: Oblate conversion OK(?) for c2=' num2str(c2) ' to c3=' num2str(c3) ', test passed.']);
+    disp(['test ' num2str(testnum) 'd: Oblate conversion equal for c2=' num2str(c2) ' to c3=' num2str(c3) ', test passed.']);
 end
+
 testnum=testnum+1;
 
 %% test with "x-polarised" plane wave
@@ -1296,4 +1258,15 @@ if warn_state
     warning('TEST FINISHED WITH NOTABLE (UNEXPECTED) WARNINGS.')
 else
     disp('TEST FINISHED WITHOUT NOTABLE (UNEXPECTED) WARNINGS.')
+end
+
+function V=vwf_xyz(isProlate,c,V,xietaphi)
+% vector wavefunctions from spheroidalvwf (one mode per row, [xi,eta,phi]
+% components) in cartesian [x,y,z] components. fields of different c use
+% different unit vectors, so compare them in cartesian components.
+np=size(xietaphi,1);
+modes=size(V,1);
+v=reshape(permute(reshape(V,modes,np,3),[2,1,3]),np*modes,3);
+xyzv=xietaphiv2xyzv(isProlate,c,v,repmat(xietaphi,modes,1));
+V=reshape(permute(reshape(xyzv,np,modes,3),[2,1,3]),modes,3*np);
 end

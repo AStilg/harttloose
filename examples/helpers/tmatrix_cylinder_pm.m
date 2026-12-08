@@ -1,8 +1,12 @@
-function [T,T2]=tmatrix_cylinder_pm(nmax,k_medium,k_particle,wh);
+function [T,T2]=tmatrix_cylinder_pm(nmax,k_medium,k_particle,wh,absOrders);
 % tmatrix_cylinder_pm - computes PM T-matrix for cylinders.
 %
 % usage:
 % [T,T2]=tmatrix_cylinder_pm(nmax,k_medium,k_particle,wh)
+%
+% Optional absOrders selects |m| blocks. Omitted orders have zero entries
+% in the usual full-size indexing. Subsets require equal nmax truncations.
+% The default computes all orders.
 %
 % where,
 % nmax       - the number of "radial" basis functions to terminate. Found using
@@ -36,6 +40,14 @@ if numel(nmaxs)==1
     nmaxs=[nmax,nmax];
 end
 nmax=max(nmaxs);
+if nargin<5
+    absOrders=0:nmax;
+end
+validateattributes(absOrders,{'numeric'},{'vector','integer','nonnegative','<=',nmax,'nonempty'});
+absOrders=unique(absOrders(:).');
+if nmaxs(1)~=nmaxs(2) && numel(absOrders)~=nmax+1
+    error('Selecting azimuthal orders requires equal PM truncations.');
+end
 
 syms theta phi real;
 syms r real positive;
@@ -125,8 +137,10 @@ etan=etan(:);
 
 %% all coordinates have been determined.
 
-% we need evey element:
-[n,m]=combined_index([1:nmax*(nmax+2)]');
+[n,m]=combined_index((1:nmax*(nmax+2)).');
+active=find(ismember(abs(m),absOrders));
+n=n(active);
+m=m(active);
 
 [M1,N1,~,~,M,N]=vswf_vector(n,m,k_medium*rtp(:,1),rtp(:,2),rtp(:,3));
 [M3,N3,~,~,~,~]=vswf_vector(n,m,k_particle*rtp(:,1),rtp(:,2),rtp(:,3),3);
@@ -152,44 +166,26 @@ CM1=[[M;N],[N;M]];
 CM2=-[[M1;N1],[N1;M1]];
 CM3=[[M3;k_particle/k_medium*N3],[N3;k_particle/k_medium*M3]];
 
-symmetry=[inf,1];
-modeMatrix=mode_couplings(nmaxs(1),symmetry);
-modeMatrixI=mode_couplings(nmaxs(2),symmetry);
-
-lci=size(modeMatrixI,2)/2;
-
-T=sparse(2*lci,2*lci,(lci)^2);
-T2=T;
-% warning('off');
-% index=find(modeMatrix(:,1))
-for ii=1:lci
-    index=find(modeMatrix(:,ii));
-    
-    index2=find(modeMatrixI(:,lci+ii));
-%     [~,m]=combined_index(ii-1);
-    
-%     if m==0    
-%        index(index>nmax*(nmax+2)+1)=[];
-%        index2(index2<nmax*(nmax+2)+1)=[];
-%     end
-
-    %if m=0
-    
-    Ta=[CM2(:,index),CM3(:,index)]\(CM1(:,ii)); %E fields
-    Tb=[CM2(:,index2),CM3(:,index2)]\CM1(:,ii+lci); %H fields
-    
-    % Ta=lsqminnorm([CM2(:,index),CM3(:,index)],(CM1(:,ii)));
-    % Tb=lsqminnorm([CM2(:,index2),CM3(:,index2)],(CM1(:,ii+lci)));
-    
-%     Ta=lsqminnorm(coeff_matrix(:,[index;index+2*lci]),(incident_wave_matrix(:,ii))); %E fields
-%     Tb=lsqminnorm(coeff_matrix(:,[index2;index2+2*lci]),(incident_wave_matrix(:,ii+lci))); %H fields
-%     Ta=linsolve(coeff_matrix(:,[index;index+2*lci]),(incident_wave_matrix(:,ii)));
-%     Tb=linsolve(coeff_matrix(:,[index2;index2+2*lci]),(incident_wave_matrix(:,ii+lci))); %H fields
-
-    T(index,ii)=Ta(1:end/2);
-    T(index2,ii+lci)=Tb(1:end/2);
-    
-    T2(index,ii)=Ta(end/2+1:end);
-    T2(index2,ii+lci)=Tb(end/2+1:end);
+if nmaxs(1)==nmaxs(2)
+    % Rotation separates signed m, and reflection separates the two parities.
+    % At m=0 the electric and magnetic polarizations also decouple.
+    lci=nmax*(nmax+2)+0;
+    [T,T2]=cylinder_pm_blocks(CM1,CM2,CM3,n,m,active,lci,true);
+else
+    % Retain the independent incident and internal truncations.
+    modeMatrix=mode_couplings(nmaxs(1),[inf,1]);
+    modeMatrixI=mode_couplings(nmaxs(2),[inf,1]);
+    lci=size(modeMatrixI,2)/2;
+    T=sparse(2*lci,2*lci);
+    T2=T;
+    for ii=1:lci
+        index=find(modeMatrix(:,ii));
+        index2=find(modeMatrixI(:,lci+ii));
+        Ta=[CM2(:,index),CM3(:,index)]\CM1(:,ii);
+        Tb=[CM2(:,index2),CM3(:,index2)]\CM1(:,ii+lci);
+        T(index,ii)=Ta(1:end/2);
+        T(index2,ii+lci)=Tb(1:end/2);
+        T2(index,ii)=Ta(end/2+1:end);
+        T2(index2,ii+lci)=Tb(end/2+1:end);
+    end
 end
-

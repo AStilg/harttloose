@@ -30,6 +30,9 @@ c1=zeros(size(wh,2),1);
 c2=zeros(size(wh,2),1);
 
 warning('off','MATLAB:rankDeficientMatrix')
+% Axial symmetry decouples m. Only these blocks contribute to this beam.
+l=0;
+absOrders=unique(abs(l+[-1,1]));
 nmaxoffset=[0,0,0,1,3];
 for ii=1:size(wh,2)
     ii
@@ -38,10 +41,10 @@ for ii=1:size(wh,2)
 
     isProlate=wh(2,ii)>wh(1,ii);
 
-    [T1{ii}]=tmatrix_cylinder_ebcm_romberg(nmax1,k_medium,k_particle,wh(:,ii));
-    [T2{ii}]=tmatrix_cylinder_pm(nmax1,k_medium,k_particle,wh(:,ii));
-    [sT1{ii},~,c1(ii)]=stmatrix_cylinder_ebcm(snmax,k_medium,k_particle,wh(:,ii));
-    [sT2{ii},~,c2(ii)]=stmatrix_cylinder_pm(snmax,k_medium,k_particle,wh(:,ii));
+    [T1{ii}]=tmatrix_cylinder_ebcm_romberg(nmax1,k_medium,k_particle,wh(:,ii),absOrders);
+    [T2{ii}]=tmatrix_cylinder_pm(nmax1,k_medium,k_particle,wh(:,ii),absOrders);
+    [sT1{ii},~,c1(ii)]=stmatrix_cylinder_ebcm(snmax,k_medium,k_particle,wh(:,ii),absOrders);
+    [sT2{ii},~,c2(ii)]=stmatrix_cylinder_pm(snmax,k_medium,k_particle,wh(:,ii),absOrders);
 end
 warning('on','MATLAB:rankDeficientMatrix')
 
@@ -49,7 +52,6 @@ warning('on','MATLAB:rankDeficientMatrix')
 
 angl=pi/4;
 pol=[1,0];
-l=0;
 
 nmax1=max(ka2nmax(pi*max(wh)));
 [a,b]=bsc_bessel_spheroidal(isProlate,0,nmax1,angl,l,pol);
@@ -89,7 +91,7 @@ figure(2020)
 clf
 for ii=1:size(wh,2)
     %% spherical part.
-    nmax1=floor(sqrt(size(T1{ii})/2));
+    nmax1=floor(sqrt(size(T1{ii},1)/2));
 
     [n,m]=meshgrid([min([abs(l),1]):nmax1],l+[-1,1]);
     n=n(:);
@@ -108,7 +110,7 @@ for ii=1:size(wh,2)
     I_sca_ebcm=sum(abs(reshape([Mff(1:length(pq_pm)/2,:).',Nff(1:length(pq_pm)/2,:).']*pq_ebcm,[],3)).^2,2);
     I_sca_pm=sum(abs(reshape([Mff(1:length(pq_pm)/2,:).',Nff(1:length(pq_pm)/2,:).']*pq_pm,[],3)).^2,2);
     %% spheroidal part
-    snmax1=floor(sqrt(size(sT1{ii})/2-1));
+    snmax1=floor(sqrt(size(sT1{ii},1)/2-1));
 
     [sn,sm]=meshgrid([0:snmax1],l+[-1,1]);
     sn=sn(:);

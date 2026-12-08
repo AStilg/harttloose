@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "*.m": "matlab"
+    },
+    "MATLAB.telemetry": false,
+    "MATLAB.matlabConnectionTiming": "never"
+}

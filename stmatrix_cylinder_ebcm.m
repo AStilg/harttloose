@@ -1,8 +1,13 @@
-function [T,R,c,RgQ,Q]=stmatrix_cylinder_ebcm(nmax,k_medium,k_particle,wh);
+function [T,R,c,RgQ,Q]=stmatrix_cylinder_ebcm(nmax,k_medium,k_particle,wh,absOrders,match_points);
 % stmatrix_cylinder_ebcm - computes EBCM sT-matrix for cylinders.
 %
 % usage:
 % [sT,sT2,c_d,sRgQ,sQ]=stmatrix_cylinder_ebcm(nmax,k_medium,k_particle,wh);
+%
+% Optional absOrders selects |m| blocks. Omitted orders have zero entries
+% in the usual full-size indexing. The default computes all orders.
+% Optional match_points sets the Gauss-Legendre node count on each of the
+% three surface segments. The default is 4*nmax+14.
 %
 % where,
 % nmax       - the number of "radial" basis functions to terminate.
@@ -32,6 +37,11 @@ if numel(nmaxs)==1
     nmaxs=[nmax,nmax];
 end
 nmax=max(nmaxs);
+if nargin<5
+    absOrders=0:nmax;
+end
+validateattributes(absOrders,{'numeric'},{'vector','integer','nonnegative','<=',nmax,'nonempty'});
+absOrders=unique(absOrders(:).');
 
 k_rel=k_particle/k_medium;
 
@@ -70,7 +80,10 @@ ranges=[-1,-double(vpa(rhs(subs(etasol,[phi,c_sym],[0,c])),16))];
 ranges=[ranges;[ranges(2),-ranges(2)];[-ranges(2),1]];
 
 % create match points
-match_points=2*(2*nmax+2)+10;
+if nargin<6
+    match_points=2*(2*nmax+2)+10;
+end
+validateattributes(match_points,{'numeric'},{'scalar','real','finite','integer','positive'});
 
 etan=zeros(match_points,size(ranges,1));
 w=etan;
@@ -127,15 +140,17 @@ w=w(:);
 
 %% all coordinates have been determined.
 
-% we need evey element:
-[n,m]=combined_index([0:nmax*(nmax+2)]');
+[n,m]=combined_index((0:nmax*(nmax+2)).');
+active=find(ismember(abs(m),absOrders));
+n=n(active);
+m=m(active);
 
 [M1,N1,~,~,M,N]=spheroidalvwf(isProlate,n,m,k_medium*c,xep(:,1:3));
 [M3,N3,~,~,~,~]=spheroidalvwf(isProlate,n,m,k_particle*c,xep(:,1:3),3);
 
-uniq_n=unique(n);
+uniq_n=0:nmax;
 %positive m;
-J11=zeros(length(uniq_n),length(uniq_n),length(max(uniq_n))+1);
+J11=zeros(length(uniq_n),length(uniq_n),nmax+1);
 J22=J11;
 J12=J11;
 J21=J11;
@@ -159,7 +174,7 @@ for ii=1:length(uniq_n)
     find_ni=find(n==ii-1);
     for jj=1:length(uniq_n)
         find_nj=find(n==jj-1);
-        for kk=0:min(ii-1,jj-1)
+        for kk=absOrders(absOrders<=min(ii-1,jj-1))
             i_indx=find(m(find_ni)==kk);
             j_indx=find(m(find_nj)==-kk);
 
@@ -180,7 +195,7 @@ for ii=1:length(uniq_n)
     find_ni=find(n==ii-1);
     for jj=1:length(uniq_n)
         find_nj=find(n==jj-1);
-        for kk=0:min(ii-1,jj-1)
+        for kk=absOrders(absOrders<=min(ii-1,jj-1))
             i_indx=find(m(find_ni)==-kk);
             j_indx=find(m(find_nj)==kk);
 
@@ -210,7 +225,7 @@ J12m=Q11;
 % k_m2=k_medium;
 % k_medium=k_particle;
 % k_particle=k_m2;
-for m=0:size(J11,3)-1
+for m=absOrders
     ci=combined_index([m:nmax]',m)+1;
     [CI,CJ]=ndgrid(ci,ci);
     Q11_index_map=sub2ind((nmax*(nmax+2)+1)*[1,1],CI(:),CJ(:));
@@ -261,7 +276,7 @@ UUiNNUU=blkdiag(UiNUd,UiNUd);
 Q=MC.*(UUiNNUU*Qu);
 RgQ=MC.*(UUiNNUU*RgQu);
 
-for ii=1:size(Q11,2)*2
+for ii=[active;active+size(Q11,2)].'
     jvec=find(MC(:,ii));
     R(jvec,ii)=-(Qu(jvec,jvec)\UUNNUU(jvec,ii));
 end
@@ -270,7 +285,7 @@ Qut=Qu.';
 RgQut=RgQu.';
 
 
-for ii=1:size(Q11,2)*2
+for ii=[active;active+size(Q11,2)].'
 
     % ivec=find(MC(ii,:));
     % Tu(ii,ivec)=-RgQu(ii,ivec)/Qu(ivec,ivec);

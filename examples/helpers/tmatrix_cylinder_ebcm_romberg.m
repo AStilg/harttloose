@@ -1,9 +1,12 @@
-function [T,R,RgQ,Q]=tmatrix_cylinder_ebcm_romberg(nmax,k_medium,k_particle,wh);
+function [T,R,RgQ,Q]=tmatrix_cylinder_ebcm_romberg(nmax,k_medium,k_particle,wh,absOrders);
 % tmatrix_cylinder_ebcm - computes EBCM T-matrix for cylinders using
 %                         romberg integration (it seems faster)
 %
 % usage:
 % [T,R,RgQ,Q]=tmatrix_cylinder_ebcm_romberg(nmax,k_medium,k_particle,wh);
+%
+% Optional absOrders selects |m| blocks. Omitted orders have zero entries
+% in the usual full-size indexing. The default computes all orders.
 %
 % where,
 % nmax       - the number of "radial" basis functions to terminate. Found using
@@ -37,6 +40,11 @@ if numel(nmaxs)==1
     nmaxs=[nmax,nmax];
 end
 nmax=max(nmaxs);
+if nargin<5
+    absOrders=0:nmax;
+end
+validateattributes(absOrders,{'numeric'},{'vector','integer','nonnegative','<=',nmax,'nonempty'});
+absOrders=unique(absOrders(:).');
 
 syms theta phi real;
 syms r real positive;
@@ -128,146 +136,89 @@ etan=etan(:);
 
 %% all coordinates have been determined.
 
-% we need evey element:
-[n,m]=combined_index([1:nmax*(nmax+2)]');
+[n,m]=combined_index((1:nmax*(nmax+2)).');
+active=find(ismember(abs(m),absOrders));
+n=n(active);
+m=m(active);
 
+% Store each mode contiguously for the repeated surface integrals.
 [M1,N1,~,~,M,N]=vswf_vector(n,m,k_medium*rtp(:,1),rtp(:,2),rtp(:,3));
-[M3,N3,~,~,~,~]=vswf_vector(n,m,k_particle*rtp(:,1),rtp(:,2),rtp(:,3),3);
-
-
-uniq_n=unique(n);
-%positive m;
-J11=zeros(length(uniq_n),length(uniq_n),length(max(uniq_n))+1);
-J22=J11;
-J12=J11;
-J21=J11;
-RgJ11=J11;
-RgJ22=J11;
-RgJ12=J11;
-RgJ21=J11;
-mJ11=J11;
-mJ12=J11;
-mJ21=J11;
-mJ22=J11;
-mRgJ11=J11;
-mRgJ12=J11;
-mRgJ21=J11;
-mRgJ22=J11;
-
-% oneeta=sqrt(1-eta.^2);
-for ii=1:length(uniq_n)
-    find_ni=find(n==ii);
-    for jj=1:length(uniq_n)
-        find_nj=find(n==jj);
-        for kk=0:min(ii,jj)
-            i_indx=find(m(find_ni)==kk);
-            j_indx=find(m(find_nj)==kk);
-
-            J11(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            J22(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            J12(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            J21(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            
-            RgJ11(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            RgJ22(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            RgJ12(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            RgJ21(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:)',[],3),rtp(:,2),3);
+[M3,N3]=vswf_vector(n,m,k_particle*rtp(:,1),rtp(:,2),rtp(:,3),3);
+% The original surface product conjugates only the external field.
+M1=M1';
+N1=N1';
+M=M';
+N=N';
+M3=M3.';
+N3=N3.';
+orders=unique(m).';
+lci=nmax*(nmax+2);
+Q=sparse(2*lci,2*lci);
+RgQ=Q;
+T=Q;
+R=Q;
+for k=1:numel(orders)
+    rows=find(m==orders(k));
+    count=numel(rows);
+    dest=[active(rows);active(rows)+lci];
+    % Rotation fixes m. Reflection fixes degree parity within each
+    % polarization and reverses it across polarizations.
+    parity=mod([n(rows);n(rows)+1],2);
+    mask=parity==parity.';
+    if orders(k)==0
+        mask(1:count,count+1:end)=false;
+        mask(count+1:end,1:count)=false;
+    end
+    % Each allowed parity uses just two of the four cross products.
+    % Keep the Romberg summation order for the ill-conditioned tall cylinder.
+    q=zeros(2*count);
+    rgq=q;
+    for i=1:count
+        mi=reshape(M3(:,rows(i)),[],3);
+        ni=reshape(N3(:,rows(i)),[],3);
+        for j=1:count
+            col=rows(j);
+            if mask(j,i)
+                q([j,j+count],[i,i+count])=integral_pair(nxrtp,rtp(:,2), ...
+                    ni,mi,M1(:,col),N1(:,col),k_medium,k_particle,true);
+                rgq([j,j+count],[i,i+count])=integral_pair(nxrtp,rtp(:,2), ...
+                    ni,mi,M(:,col),N(:,col),k_medium,k_particle,true);
+            elseif mask(j+count,i)
+                q([j,j+count],[i,i+count])=integral_pair(nxrtp,rtp(:,2), ...
+                    mi,ni,M1(:,col),N1(:,col),k_medium,k_particle,false);
+                rgq([j,j+count],[i,i+count])=integral_pair(nxrtp,rtp(:,2), ...
+                    mi,ni,M(:,col),N(:,col),k_medium,k_particle,false);
+            end
         end
     end
-end
-
-for ii=1:length(uniq_n)
-    find_ni=find(n==ii);
-    for jj=1:length(uniq_n)
-        find_nj=find(n==jj);
-        for kk=1:min(ii,jj)
-            i_indx=find(m(find_ni)==-kk);
-            j_indx=find(m(find_nj)==-kk);
-
-            mJ11(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mJ22(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mJ12(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mJ21(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            
-            mRgJ11(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mRgJ22(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mRgJ12(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:)',[],3),rtp(:,2),3);
-            mRgJ21(jj,ii,kk+1)=ndotxietaphicross_romberg(nxrtp,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:)',[],3),rtp(:,2),3);
+    Q(dest,dest)=conj(1i*q/2/pi);
+    RgQ(dest,dest)=conj(1i*rgq/2/pi);
+    for col=1:numel(dest)
+        block=dest(mask(:,col));
+        % Retain the original tall least-squares rank threshold.
+        if nargout>=2
+            rhs=zeros(2*lci,1);
+            rhs(dest(col))=1;
+            R(block,dest(col))=-(Q(:,block)\rhs);
         end
+        T(dest(col),block)=-(Q(block,:).'\RgQ(dest(col),:).').';
     end
 end
-%%
-Q11=zeros((nmax*(nmax+2)));
-Q21=Q11;
-Q12=Q11;
-Q22=Q11;
-RgQ11=Q11;
-RgQ21=Q11;
-RgQ12=Q11;
-RgQ22=Q11;
 
-for m=0:size(J11,3)-1
-    m0=max(m,1);
-    ci=combined_index([m0:nmax]',m);
-    [CI,CJ]=ndgrid(ci,ci);
-    Q11_index_map=sub2ind((nmax*(nmax+2))*[1,1],CI(:),CJ(:));
-    
-    Q11(Q11_index_map)=k_medium*(k_particle*J21([m0:nmax],[m0:nmax],m+1)+k_medium*J12([m0:nmax],[m0:nmax],m+1));
-    Q21(Q11_index_map)=k_medium*(k_particle*J22([m0:nmax],[m0:nmax],m+1)+k_medium*J11([m0:nmax],[m0:nmax],m+1));
-    Q12(Q11_index_map)=k_medium*(k_particle*J11([m0:nmax],[m0:nmax],m+1)+k_medium*J22([m0:nmax],[m0:nmax],m+1));
-    Q22(Q11_index_map)=k_medium*(k_particle*J12([m0:nmax],[m0:nmax],m+1)+k_medium*J21([m0:nmax],[m0:nmax],m+1));
-    
-    RgQ11(Q11_index_map)=k_medium*(k_particle*RgJ21([m0:nmax],[m0:nmax],m+1)+k_medium*RgJ12([m0:nmax],[m0:nmax],m+1));
-    RgQ21(Q11_index_map)=k_medium*(k_particle*RgJ22([m0:nmax],[m0:nmax],m+1)+k_medium*RgJ11([m0:nmax],[m0:nmax],m+1));
-    RgQ12(Q11_index_map)=k_medium*(k_particle*RgJ11([m0:nmax],[m0:nmax],m+1)+k_medium*RgJ22([m0:nmax],[m0:nmax],m+1));
-    RgQ22(Q11_index_map)=k_medium*(k_particle*RgJ12([m0:nmax],[m0:nmax],m+1)+k_medium*RgJ21([m0:nmax],[m0:nmax],m+1));
-    if m>0
-        Q11_index_map2=sub2ind((nmax*(nmax+2))*[1,1],CI(:)-2*m,CJ(:)-2*m);
-        Q11(Q11_index_map2)=k_medium*(k_particle*mJ21([m0:nmax],[m0:nmax],m+1)+k_medium*mJ12([m0:nmax],[m0:nmax],m+1));
-        Q21(Q11_index_map2)=k_medium*(k_particle*mJ22([m0:nmax],[m0:nmax],m+1)+k_medium*mJ11([m0:nmax],[m0:nmax],m+1));
-        Q12(Q11_index_map2)=k_medium*(k_particle*mJ11([m0:nmax],[m0:nmax],m+1)+k_medium*mJ22([m0:nmax],[m0:nmax],m+1));
-        Q22(Q11_index_map2)=k_medium*(k_particle*mJ12([m0:nmax],[m0:nmax],m+1)+k_medium*mJ21([m0:nmax],[m0:nmax],m+1));
-        
-        RgQ11(Q11_index_map2)=k_medium*(k_particle*mRgJ21([m0:nmax],[m0:nmax],m+1)+k_medium*mRgJ12([m0:nmax],[m0:nmax],m+1));
-        RgQ21(Q11_index_map2)=k_medium*(k_particle*mRgJ22([m0:nmax],[m0:nmax],m+1)+k_medium*mRgJ11([m0:nmax],[m0:nmax],m+1));
-        RgQ12(Q11_index_map2)=k_medium*(k_particle*mRgJ11([m0:nmax],[m0:nmax],m+1)+k_medium*mRgJ22([m0:nmax],[m0:nmax],m+1));
-        RgQ22(Q11_index_map2)=k_medium*(k_particle*mRgJ12([m0:nmax],[m0:nmax],m+1)+k_medium*mRgJ21([m0:nmax],[m0:nmax],m+1));
+if nargin<5
+    T=full(T);
+    if nargout>=2
+        R=full(R);
     end
 end
-%% create a code to block up EBCM code to subspace.
 
-T=zeros(2*size(Q11));
-R=T;
-
-Q=conj(1i*[Q11,-Q12;-Q21,Q22]/2/pi);
-RgQ=conj(1i*[RgQ11,-RgQ12;-RgQ21,RgQ22]/2/pi);
-
-MC=mode_couplings(nmax,[inf,1]);
-
-%stabilize
-Q=MC.*Q;
-RgQ=MC.*RgQ;
-
-eyeQ=eye(size(Q));
-
-for ii=1:size(Q11,2)*2
-    jvec=find(MC(:,ii));
-    R(jvec,ii)=-(Q(:,jvec)\eyeQ(:,ii));
+function q=integral_pair(normal,theta,A,B,M,N,km,kp,diagonal)
+first=ndotxietaphicross_romberg(normal,A,reshape(M,[],3),theta,3);
+second=ndotxietaphicross_romberg(normal,B,reshape(N,[],3),theta,3);
+x=km*(kp*first+km*second);
+y=km*(kp*second+km*first);
+if diagonal
+    q=[x,0;0,y];
+else
+    q=[0,-x;-y,0];
 end
-
-% T=-(Q'\RgQ')';
-
-Qt=Q.';
-RgQt=RgQ.';
-
-for ii=1:size(Q11,2)*2
-
-    % ivec=find(MC(ii,:));
-    % Tu(ii,ivec)=-RgQu(ii,ivec)/Qu(ivec,ivec);
-
-
-    ivec=find(MC(ii,:));
-    T(ii,ivec)=-(Qt(:,ivec)\RgQt(:,ii)).';
-
-end
-
