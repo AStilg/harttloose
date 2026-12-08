@@ -33,16 +33,20 @@ T2=T;
 for k=1:max(group)
     block=find(group==k);
     lhs=[scattered(:,block),internal(:,block)];
+    % outgoing columns are far larger than regular ones: scale them, or
+    % backslash drops the small columns as rank deficient.
+    scale=1./max(abs(lhs),[],1);
+    lhs=lhs.*scale;
     if single_rhs
         % the nearly rank-deficient spherical system is sensitive to the
         % rounding differences between single and multiple RHS solves.
         for col=block.'
-            coeff=lhs\incident(:,col);
+            coeff=scale.'.*(lhs\incident(:,col));
             T(dest(block),dest(col))=coeff(1:length(block));
             T2(dest(block),dest(col))=coeff(length(block)+1:end);
         end
     else
-        coeff=lhs\incident(:,block);
+        coeff=scale.'.*(lhs\incident(:,block));
         T(dest(block),dest(block))=coeff(1:length(block),:);
         T2(dest(block),dest(block))=coeff(length(block)+1:end,:);
     end
