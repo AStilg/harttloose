@@ -1,4 +1,4 @@
-function [T,R,c,RgQ,Q,Qu,system]=stmatrix_surface_ebcm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources,nmax_test);
+function [T,R,c,RgQ,Q]=stmatrix_surface_ebcm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources,nmax_test);
 % stmatrix_surface_ebcm - computes EBCM sT-matrix for any axisymmetric
 %                         surface given by quadrature points on its profile.
 %
@@ -23,8 +23,7 @@ function [T,R,c,RgQ,Q,Qu,system]=stmatrix_surface_ebcm(nmax,k_medium,k_particle,
 % internal field continued outside the particle is singular in the dimple,
 % so that series diverges on the surface and the T-matrix does not converge
 % with nmax: at d=16 and nmax=62 the Bessel-beam intensity differs from
-% point matching by 18%. More quadrature or precision does not help. See
-% examples/analyse_rbc_ebcm for the order and sampling sweeps.
+% point matching by 18%. More quadrature or precision does not help.
 %
 % Optional sources adds outgoing internal-wave sources on the axis outside
 % the particle, one row [z, a, order] each: centre z, focal disc (oblate) or
@@ -35,9 +34,8 @@ function [T,R,c,RgQ,Q,Qu,system]=stmatrix_surface_ebcm(nmax,k_medium,k_particle,
 % zmirror each source is used with its mirror image, so give z>0 only. The
 % null-field equations are then tested to degree nmax_test (default
 % nmax+2*sum(orders)+8) and solved by scaled least squares, and only sT
-% and c_d are returned (the other outputs are empty, system holds the rank
-% of each solve). Keep the orders near 8: larger orders and nmax well
-% above ka2nmax degrade slowly.
+% and c_d are returned (the other outputs are empty). Keep the orders near
+% 8: larger orders and nmax well above ka2nmax degrade slowly.
 %
 % where,
 % nmax       - the number of "radial" basis functions to terminate.
@@ -55,9 +53,6 @@ function [T,R,c,RgQ,Q,Qu,system]=stmatrix_surface_ebcm(nmax,k_medium,k_particle,
 % c_d   - interfocal distance (as given).
 % sRgQ  - regular internal-to-regular external couplings
 % sQ    - regular internal-to-outgoing external couplings
-% Qu    - unnormalised Q whose symmetry blocks are used in the solves.
-% system - RgQu, Tu and the left and right factors mapping the unnormalised
-%          solution Tu to T. Used to test alternative block solves.
 %
 % optional inputs,
 % absOrders - |m| blocks to compute.
@@ -97,21 +92,131 @@ if ~isempty(sources)
     if nargin<12
         nmax_test=nmax+2*sum(sources(:,3))+8;
     end
-    [T,system]=sourced_ebcm(nmax,nmax_test,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources);
+    T=sourced_ebcm(nmax,nmax_test,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources);
     R=[];
     RgQ=[];
     Q=[];
-    Qu=[];
     return
 end
 
-[Qu,RgQu,active]=surface_ebcm_integrals(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders);
+% normals to spheroidal components. dS is the quadrature weight alone, the
+% area factor is carried by the normal.
+[nxepv,xep]=xyzv2xietaphiv(isProlate,c,nxyz,xyz);
+dS=w;
 
+%% all coordinates have been determined.
+
+[n,m]=combined_index((0:nmax*(nmax+2)).');
+active=find(ismember(abs(m),absOrders));
+n=n(active);
+m=m(active);
+
+[M1,N1,~,~,M,N]=spheroidalvwf(isProlate,n,m,k_medium*c,xep(:,1:3));
+[M3,N3,~,~,~,~]=spheroidalvwf(isProlate,n,m,k_particle*c,xep(:,1:3),3);
+
+uniq_n=0:nmax;
+%positive m;
+J11=zeros(length(uniq_n),length(uniq_n),nmax+1);
+J22=J11;
+J12=J11;
+J21=J11;
+RgJ11=J11;
+RgJ22=J11;
+RgJ12=J11;
+RgJ21=J11;
+mJ11=J11;
+mJ12=J11;
+mJ21=J11;
+mJ22=J11;
+mRgJ11=J11;
+mRgJ12=J11;
+mRgJ21=J11;
+mRgJ22=J11;
+
+for ii=1:length(uniq_n)
+    find_ni=find(n==ii-1);
+    for jj=1:length(uniq_n)
+        find_nj=find(n==jj-1);
+        for kk=absOrders(absOrders<=min(ii-1,jj-1))
+            i_indx=find(m(find_ni)==kk);
+            j_indx=find(m(find_nj)==-kk);
+
+            J11(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:).',[],3),dS);
+            J22(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:).',[],3),dS);
+            J12(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:).',[],3),dS);
+            J21(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:).',[],3),dS);
+
+            RgJ11(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:).',[],3),dS);
+            RgJ22(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:).',[],3),dS);
+            RgJ12(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:).',[],3),dS);
+            RgJ21(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:).',[],3),dS);
+        end
+    end
+end
+
+for ii=1:length(uniq_n)
+    find_ni=find(n==ii-1);
+    for jj=1:length(uniq_n)
+        find_nj=find(n==jj-1);
+        for kk=absOrders(absOrders<=min(ii-1,jj-1))
+            i_indx=find(m(find_ni)==-kk);
+            j_indx=find(m(find_nj)==kk);
+
+            mJ11(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:).',[],3),dS);
+            mJ22(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:).',[],3),dS);
+            mJ12(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N1(find_nj(j_indx),:).',[],3),dS);
+            mJ21(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M1(find_nj(j_indx),:).',[],3),dS);
+
+            mRgJ11(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:).',[],3),dS);
+            mRgJ22(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:).',[],3),dS);
+            mRgJ12(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(M3(find_ni(i_indx),:).',[],3),reshape(N(find_nj(j_indx),:).',[],3),dS);
+            mRgJ21(jj,ii,kk+1)=ndotxietaphicross(nxepv,reshape(N3(find_ni(i_indx),:).',[],3),reshape(M(find_nj(j_indx),:).',[],3),dS);
+        end
+    end
+end
+%%
+Q11=sparse((nmax*(nmax+2)+1),(nmax*(nmax+2)+1));
+Q21=Q11;
+Q12=Q11;
+Q22=Q11;
+RgQ11=Q11;
+RgQ21=Q11;
+RgQ12=Q11;
+RgQ22=Q11;
+for m=absOrders
+    ci=combined_index([m:nmax]',m)+1;
+    [CI,CJ]=ndgrid(ci,ci);
+    Q11_index_map=sub2ind((nmax*(nmax+2)+1)*[1,1],CI(:),CJ(:));
+
+    Q11(Q11_index_map)=(-1).^m.*k_medium*(k_particle*J21([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*J12([m:nmax]+1,[m:nmax]+1,m+1));
+    Q21(Q11_index_map)=(-1).^m.*k_medium*(k_particle*J22([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*J11([m:nmax]+1,[m:nmax]+1,m+1));
+    Q12(Q11_index_map)=(-1).^m.*k_medium*(k_particle*J11([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*J22([m:nmax]+1,[m:nmax]+1,m+1));
+    Q22(Q11_index_map)=(-1).^m.*k_medium*(k_particle*J12([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*J21([m:nmax]+1,[m:nmax]+1,m+1));
+
+    RgQ11(Q11_index_map)=(-1).^m.*k_medium*(k_particle*RgJ21([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*RgJ12([m:nmax]+1,[m:nmax]+1,m+1));
+    RgQ21(Q11_index_map)=(-1).^m.*k_medium*(k_particle*RgJ22([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*RgJ11([m:nmax]+1,[m:nmax]+1,m+1));
+    RgQ12(Q11_index_map)=(-1).^m.*k_medium*(k_particle*RgJ11([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*RgJ22([m:nmax]+1,[m:nmax]+1,m+1));
+    RgQ22(Q11_index_map)=(-1).^m.*k_medium*(k_particle*RgJ12([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*RgJ21([m:nmax]+1,[m:nmax]+1,m+1));
+    if m>0
+        Q11_index_map2=sub2ind((nmax*(nmax+2)+1)*[1,1],CI(:)-2*m,CJ(:)-2*m);
+        Q11(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mJ21([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mJ12([m:nmax]+1,[m:nmax]+1,m+1));
+        Q21(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mJ22([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mJ11([m:nmax]+1,[m:nmax]+1,m+1));
+        Q12(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mJ11([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mJ22([m:nmax]+1,[m:nmax]+1,m+1));
+        Q22(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mJ12([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mJ21([m:nmax]+1,[m:nmax]+1,m+1));
+
+        RgQ11(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mRgJ21([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mRgJ12([m:nmax]+1,[m:nmax]+1,m+1));
+        RgQ21(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mRgJ22([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mRgJ11([m:nmax]+1,[m:nmax]+1,m+1));
+        RgQ12(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mRgJ11([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mRgJ22([m:nmax]+1,[m:nmax]+1,m+1));
+        RgQ22(Q11_index_map2)=(-1).^m.*k_medium*(k_particle*mRgJ12([m:nmax]+1,[m:nmax]+1,m+1)+k_medium*mRgJ21([m:nmax]+1,[m:nmax]+1,m+1));
+    end
+end
 %% solve each coupled block of modes.
 
 Tu=sparse(2*(nmax*(nmax+2)+1),2*(nmax*(nmax+2)+1));
 R=Tu;
 
+Qu=-2i*pi*[Q11,Q12;Q21,Q22];
+RgQu=-2i*pi*[RgQ11,RgQ12;RgQ21,RgQ22];
 MC=mode_couplings_spheroidal(nmax,[inf,zmirror]);
 
 mode_index=[1:nmax*(nmax+2)];
@@ -126,7 +231,7 @@ UUiNNUU=blkdiag(UiNUd,UiNUd);
 Q=MC.*(UUiNNUU*Qu);
 RgQ=MC.*(UUiNNUU*RgQu);
 
-for ii=[active;active+size(Qu,2)/2].'
+for ii=[active;active+size(Q11,2)].'
     jvec=find(MC(:,ii));
     R(jvec,ii)=-(Qu(jvec,jvec)\UUNNUU(jvec,ii));
 end
@@ -134,19 +239,16 @@ end
 Qut=Qu.';
 RgQut=RgQu.';
 
-for ii=[active;active+size(Qu,2)/2].'
+for ii=[active;active+size(Q11,2)].'
     ivec=find(MC(ii,:));
     Tu(ii,ivec)=-(Qut(ivec,ivec)\RgQut(ivec,ii)).';
 end
 
 T=UUiNNUU*Tu*UUNNUU;
-if nargout>=7
-    system=struct('RgQu',RgQu,'Tu',Tu,'left',UUiNNUU,'right',UUNNUU);
-end
 end
 
 
-function [T,info]=sourced_ebcm(nmax,nmax_test,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources)
+function T=sourced_ebcm(nmax,nmax_test,k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror,sources)
 % null-field equations with the internal field as regular waves about the
 % origin plus outgoing waves from the axis sources, solved per m (and
 % mirror parity) by scaled least squares.
@@ -168,8 +270,6 @@ end
 total=nmax*(nmax+2);
 total_test=nmax_test*(nmax_test+2);
 T=sparse(2*(total+1),2*(total+1));
-info.rank=[];
-info.size=[];
 for m=[-absOrders(absOrders>0),absOrders]
     rows=mode_rows(nmax,m);
     test_rows=mode_rows(nmax_test,m);
@@ -221,8 +321,6 @@ for m=[-absOrders(absOrders>0),absOrders]
         sv=diag(S);
         keep=sv>1e-14*sv(1);
         X=scale.'.*(V(:,keep)*((U(:,keep)'*(B.*r))./sv(keep)));
-        info.rank(end+1)=nnz(keep);
-        info.size(end+1,:)=size(Q);
         T(rows(out_parity==p),rows(out_parity==p))=-UUiNNUU(rows(out_parity==p),rows(out_parity==p))*(RgQ*X);
     end
 end
@@ -239,7 +337,7 @@ end
 
 function J=flux(A,B,w,nxyz)
 % J(j,i)=-sum w n.(A_i x B_j), the sign of the left-handed (xi,eta,phi)
-% frame that the integrals of surface_ebcm_integrals carry.
+% frame that ndotxietaphicross carries in the integrals above.
 wx=(w.*nxyz(:,1)).';
 wy=(w.*nxyz(:,2)).';
 wz=(w.*nxyz(:,3)).';

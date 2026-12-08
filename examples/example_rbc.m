@@ -15,12 +15,6 @@
 % The same particle and beam in ADDA (diameter 2, wavelength 1):
 % ./adda -m 1.05 0 -shape rbc 0.3281 0.1036 0.7002 -size 2 -lambda 1 -beam besselCS 0 45 -store_scat_grid -scat_matr ampl
 %
-% Run analyse_rbc_ebcm(d) to compare EBCM against this beam pattern, check
-% lossless energy balance and vary quadrature independently of nmax.
-% analyse_rbc_ebcm(d,"spheroid") repeats the sweep on a smooth oblate
-% spheroid of the same diameter and maximum thickness.
-% [r,g,q]=analyse_rbc_ebcm(d,"rbc","dimple") measures the geometric and
-% EBCM matrix deviations from a spheroid tangent to the dimple and rim.
 
 addpath ../ ../provided/ ./helpers/
 

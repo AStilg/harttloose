@@ -1,4 +1,4 @@
-function [J_element]=ndotxietaphicross(n,A,B,ds,paired);
+function [J_element]=ndotxietaphicross(n,A,B,ds);
 % ndotxietaphicross - computes the J_element. A helper function to make
 % 						sure that no thought be needed.
 %
@@ -27,11 +27,4 @@ A3B2=A(:,3).*B(:,2);
 A1B3=A(:,1).*B(:,3);
 A2B3=A(:,2).*B(:,3);
 
-flux=ds.*(n(:,1).*(A2B3-A3B2)+n(:,2).*(A3B1-A1B3)+n(:,3).*(A1B2-A2B1));
-
-% The first half contains target nodes and the second matching reference nodes.
-if nargin>=5 && paired
-    half=numel(flux)/2;
-    flux=flux(1:half)-flux(half+1:end);
-end
-J_element=sum(flux);
+J_element=sum(ds.*(n(:,1).*(A2B3-A3B2)+n(:,2).*(A3B1-A1B3)+n(:,3).*(A1B2-A2B1)));
