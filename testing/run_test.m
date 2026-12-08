@@ -1294,12 +1294,24 @@ addpath(fullfile(fileparts(mfilename('fullpath')),'..','examples','helpers'));
 [xyz,nxyz,w]=rbc_surface(d,hbc,400);
 nmax=58;
 sTp=stmatrix_surface_pm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,1,true);
-energycheck=lossless_error(sTp,isProlate,k_medium*c,nmax,ceil(k_medium*d/2));
+energycheck=rbc_lossless_error(sTp,isProlate,k_medium*c,nmax,ceil(k_medium*d/2));
 if energycheck>1e-4
     warning(['test ' num2str(testnum) 'b: least-squares point matching energy conservation for red blood cell, c=' num2str(k_medium*c) '. failed. ']);
     warn_state=true;
 else
     disp(['test ' num2str(testnum) 'b: least-squares point matching energy conservation for red blood cell, c=' num2str(k_medium*c) '. passed. ']);
+end
+
+% EBCM with a source pair in the dimple wells. without it the energy error
+% stalls near 4e-4 at this nmax.
+nmax=20;
+sTs=stmatrix_surface_ebcm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,1,true,[0.225,0.0125,8]);
+energycheck=rbc_lossless_error(sTs,isProlate,k_medium*c,nmax,ceil(k_medium*d/2));
+if energycheck>1e-5
+    warning(['test ' num2str(testnum) 'c: EBCM with dimple sources energy conservation for red blood cell, c=' num2str(k_medium*c) '. failed. ']);
+    warn_state=true;
+else
+    disp(['test ' num2str(testnum) 'c: EBCM with dimple sources energy conservation for red blood cell, c=' num2str(k_medium*c) '. passed. ']);
 end
 
 
@@ -1320,26 +1332,4 @@ modes=size(V,1);
 v=reshape(permute(reshape(V,modes,np,3),[2,1,3]),np*modes,3);
 xyzv=xietaphiv2xyzv(isProlate,c,v,repmat(xietaphi,modes,1));
 V=reshape(permute(reshape(xyzv,np,modes,3),[2,1,3]),modes,3*np);
-end
-
-function err=lossless_error(sT,isProlate,kc,nmax,nmax_check)
-% largest relative energy imbalance, sum_i |T_ij|^2 + Re T_jj, over the
-% |m|=1 columns of the spherical T-matrix with n<=nmax_check.
-total=nmax*(nmax+2);
-[n,m]=combined_index((1:total).');
-spherical=find(abs(m)==1);
-[~,m0]=combined_index((0:total).');
-spheroidal=find(abs(m0)==1);
-I=speye(total);
-P=spherical_to_spheroidal(isProlate,kc,I(:,spherical),nmax,true);
-I=speye(total+1);
-Q=spheroidal_to_spherical(isProlate,kc,I(:,spheroidal),nmax,true);
-P=P(spheroidal,:);
-Q=Q(spherical,:);
-both=[spheroidal;spheroidal+total+1];
-T=blkdiag(Q,Q)*full(sT(both,both))*blkdiag(P,P);
-columns=find([n(spherical);n(spherical)]<=nmax_check);
-scattered=sum(abs(T(:,columns)).^2,1);
-extinct=-real(diag(T(columns,columns))).';
-err=max(abs(scattered-extinct)./max(extinct,1e-3*max(extinct)));
 end
