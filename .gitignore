@@ -1,1 +1,9 @@
 .DS_Store
+
+# Cylinder proof and convergence studies: kept locally, not committed
+examples/proof_cylinder.m
+examples/cylinder_reference.mat
+examples/convergence_cylinder_sebcm.m
+
+# Temporary copy of the old spheroidalR2, kept until acceptance
+r2_baseline_tmp.m
