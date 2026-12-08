@@ -1,15 +1,18 @@
 % example_rbc.m
 %
 % Scattering by a red blood cell: the ADDA biconcave shape (-shape rbc) with
-% the mean Evans-Fung cell, solved with the general surface sEBCM. The
-% far-field patterns for increasing nmax show the convergence.
+% the mean Evans-Fung cell, solved by least-squares point matching of the
+% surface fields (stmatrix_surface_pm). The far-field patterns for increasing
+% nmax show the convergence.
 %
 % The same particle and beam in ADDA (diameter 2, wavelength 1):
 % ./adda -m 1.05 0 -shape rbc 0.3281 0.1036 0.7002 -size 2 -lambda 1 -beam besselCS 0 45 -store_scat_grid -scat_matr ampl
 %
-% NOTE: the low contrast of a cell in plasma converges well. At a relative
-% index of 1.5 this concave shape stalls near 2% in energy conservation for
-% any nmax, a limit of the truncated EBCM rather than of precision.
+% NOTE: stmatrix_surface_ebcm also takes this surface, but the dimple brings
+% the surface close to the focal disc and the truncated EBCM stalls: near
+% 1e-3 at d=2 and with no useful result at d=16. Least squares converges at
+% both sizes, though it needs larger nmax. Set d=16 for a cell 8 times
+% larger; it takes under a minute.
 
 addpath ../ ../provided/ ./helpers/
 
@@ -21,7 +24,7 @@ k_particle=k_medium*n_relative;
 % Evans-Fung mean cell as ADDA ratios [h/d, b/d, c/d], scaled to diameter d.
 hbc=[0.3281,0.1036,0.7002];
 d=2;
-match_points=400;
+match_points=200*max(d,2);
 
 % interfocal distance of the spheroid with the cell's diameter and maximum
 % width. Its focal disc lies inside the cell.
@@ -35,16 +38,15 @@ l=0;
 zmirror=true;
 absOrders=unique(abs(l+[-1,1]));
 
+% least squares needs more modes than EBCM.
 nmax0=ka2nmax(pi*d);
-nmaxs=nmax0+[-4,0,4,8];
+nmaxs=nmax0+[30,46,62];
 
 sT=cell(length(nmaxs),1);
-warning('off','MATLAB:nearlySingularMatrix')
 for ii=1:length(nmaxs)
     nmaxs(ii)
-    sT{ii}=stmatrix_surface_ebcm(nmaxs(ii),k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror);
+    sT{ii}=stmatrix_surface_pm(nmaxs(ii),k_medium,k_particle,isProlate,c,xyz,nxyz,w,absOrders,zmirror);
 end
-warning('on','MATLAB:nearlySingularMatrix')
 
 %% far field of a Bessel beam, as in example_cylinder.
 
@@ -114,6 +116,6 @@ hold off
 grid on
 xlabel('angle around y-axis');
 ylabel('scattered radiant power [arb]');
-legend(arrayfun(@(n) ['sEBCM, nmax=' num2str(n)],nmaxs,'UniformOutput',false),'location','southwest')
+legend(arrayfun(@(n) ['least squares, nmax=' num2str(n)],nmaxs,'UniformOutput',false),'location','southwest')
 
 % exportgraphics(gcf,'rbcscattering.pdf')

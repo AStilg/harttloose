@@ -46,7 +46,8 @@ All main toolbox functions come with some sort of help message that describes wh
   - ``stmatrix_spheroid_pm``
   - ``stmatrix_cylinder_ebcm``
   - ``stmatrix_cylinder_pm``
-  - ``stmatrix_surface_ebcm`` - EBCM for any axisymmetric surface given as quadrature points on its profile. ``examples/example_rbc.m`` uses it for the ADDA red blood cell shape.
+  - ``stmatrix_surface_ebcm`` - EBCM for any axisymmetric surface given as quadrature points on its profile.
+  - ``stmatrix_surface_pm`` - Least-squares point matching of the surface fields, with scaled columns, for the same surface input. It converges for concave shapes where EBCM stalls, but it needs larger nmax. ``examples/example_rbc.m`` uses it for the ADDA red blood cell shape.
 - Beam shape coefficient generators that start with ``bsc`` and end with ``spheroidal``:
   - ``bsc_plane_spheroidal``
   - ``bsc_bessel_spheroidal``

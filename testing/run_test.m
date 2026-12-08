@@ -1250,6 +1250,57 @@ else
     disp(['test ' num2str(testnum) 'b: EBCM match for oblate, c=' num2str(k_medium*c) '. passed. ']);
 end
 warning('on','MATLAB:rankDeficientMatrix');
+testnum=testnum+1;
+
+
+%% least-squares surface check
+
+disp(['------------BATCH ' num2str(batchno) '-----------'])
+batchno=batchno+1;
+
+k_medium=2*pi;
+k_particle=2*pi*1.2;
+nmax=24;
+d=2;
+a=d/2;
+b=0.4*d/2;
+[isProlate,c]=aspect_ratio_to_conk([a;b]);
+[t,w]=gausslegendreroot(400,[0,pi]);
+t=t(:);
+w=w(:);
+xyz=[a*sin(t),0*t,b*cos(t)];
+nxyz=[a*sin(t).*b.*sin(t),0*t,a*sin(t).*a.*cos(t)];
+
+% m=0 is left out: its spheroidal T is not unique (n=0..nmax spheroidal
+% modes span n=1..nmax spherical ones).
+sTe=stmatrix_surface_ebcm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,1,true);
+sTp=stmatrix_surface_pm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,1,true);
+[n,m]=combined_index([0:nmax*(nmax+2)]');
+check=find(n<=8 & abs(m)==1);
+check=[check;check+nmax*(nmax+2)+1];
+pmcheck=norm(full(sTp(check,check)-sTe(check,check)))/norm(full(sTe(check,check)));
+if pmcheck>1e-5
+    warning(['test ' num2str(testnum) 'a: least-squares point matching match to EBCM for oblate spheroid, c=' num2str(k_medium*c) '. failed. ']);
+    warn_state=true;
+else
+    disp(['test ' num2str(testnum) 'a: least-squares point matching match to EBCM for oblate spheroid, c=' num2str(k_medium*c) '. passed. ']);
+end
+
+% the concave red blood cell, lossless, so each column must conserve energy.
+k_particle=2*pi*1.05;
+hbc=[0.3281,0.1036,0.7002];
+[isProlate,c]=aspect_ratio_to_conk([d/2;hbc(1)*d/2]);
+addpath(fullfile(fileparts(mfilename('fullpath')),'..','examples','helpers'));
+[xyz,nxyz,w]=rbc_surface(d,hbc,400);
+nmax=58;
+sTp=stmatrix_surface_pm(nmax,k_medium,k_particle,isProlate,c,xyz,nxyz,w,1,true);
+energycheck=lossless_error(sTp,isProlate,k_medium*c,nmax,ceil(k_medium*d/2));
+if energycheck>1e-4
+    warning(['test ' num2str(testnum) 'b: least-squares point matching energy conservation for red blood cell, c=' num2str(k_medium*c) '. failed. ']);
+    warn_state=true;
+else
+    disp(['test ' num2str(testnum) 'b: least-squares point matching energy conservation for red blood cell, c=' num2str(k_medium*c) '. passed. ']);
+end
 
 
 %% end test
@@ -1269,4 +1320,26 @@ modes=size(V,1);
 v=reshape(permute(reshape(V,modes,np,3),[2,1,3]),np*modes,3);
 xyzv=xietaphiv2xyzv(isProlate,c,v,repmat(xietaphi,modes,1));
 V=reshape(permute(reshape(xyzv,np,modes,3),[2,1,3]),modes,3*np);
+end
+
+function err=lossless_error(sT,isProlate,kc,nmax,nmax_check)
+% largest relative energy imbalance, sum_i |T_ij|^2 + Re T_jj, over the
+% |m|=1 columns of the spherical T-matrix with n<=nmax_check.
+total=nmax*(nmax+2);
+[n,m]=combined_index((1:total).');
+spherical=find(abs(m)==1);
+[~,m0]=combined_index((0:total).');
+spheroidal=find(abs(m0)==1);
+I=speye(total);
+P=spherical_to_spheroidal(isProlate,kc,I(:,spherical),nmax,true);
+I=speye(total+1);
+Q=spheroidal_to_spherical(isProlate,kc,I(:,spheroidal),nmax,true);
+P=P(spheroidal,:);
+Q=Q(spherical,:);
+both=[spheroidal;spheroidal+total+1];
+T=blkdiag(Q,Q)*full(sT(both,both))*blkdiag(P,P);
+columns=find([n(spherical);n(spherical)]<=nmax_check);
+scattered=sum(abs(T(:,columns)).^2,1);
+extinct=-real(diag(T(columns,columns))).';
+err=max(abs(scattered-extinct)./max(extinct,1e-3*max(extinct)));
 end
