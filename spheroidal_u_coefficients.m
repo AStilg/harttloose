@@ -156,7 +156,12 @@ if abs(c)~=0
     
     signs=sign(real(x).*real(v));
     signs(signs==0)=1;
-    u=u.*signs; 
+    % low oblate modes at large c almost vanish at eta=0, so x is rounding
+    % and its sign changes with N. keep the reconstruction's sign there: its
+    % largest entry is positive whatever N is.
+    weak=abs(real(x))<1e-10*norm(v);
+    signs(weak)=1;
+    u=u.*signs;
     
     %override to unity middle:
 %     u=u.*sign(real(diag(u)));
