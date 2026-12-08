@@ -86,38 +86,50 @@ if abs(c)~=0
     % now refine the elements, must be done in MATLAB (but not octave) because
     % it uses an approximate method to find eigenvectors which produces LARGE
     % errors in integrals, etc. tested in R2020b.
-    % The boundary ratios come from continued fractions, one per eigenvalue.
-    u_rat_down=spheroidal_continued_fractions(isProlate,c,m,eigenvalues(1:end-1),n(end))./sqrt(((m-n(end)).*(1+m-n(end)).*(1+2.*n(end)))./((-1+m+n(end)).*(m+n(end)).*(-3+2.*n(end))));
-    u_rat_up=sqrt(((-2+m-n(1)).*(-1+m-n(1)).*(5+2.*n(1)))./((1+m+n(1)).*(2+m+n(1)).*(1+2.*n(1)))).*neg_spheroidal_continued_fractions(isProlate,c,m,eigenvalues(2:end),-n(1)+2*m);
-    
-    % Ratio recursions in each row: u_nd/u_nd+2 above the diagonal and
-    % u_nd/u_nd-2 below it. The coefficients depend only on the row.
+    % Each eigenvector is rebuilt from ratios of neighbouring entries. A
+    % ratio recursion is stable only while the entries it produces grow, so
+    % the entries below an eigenvector's largest one come from recursion
+    % up from the lowest degree and those above it from recursion down from
+    % the highest. eig fixes only which entry is largest. (Anchoring at the
+    % entry whose degree matches the mode instead fails when they are far
+    % apart: the lowest oblate modes at large c peak far above their own
+    % degree, and the recursion down to them lost every digit of the small
+    % low-degree entries.)
+    [~,pivot]=max(abs(u),[],1);
+    count=size(u,2);
+
+    % The boundary ratios come from continued fractions, one per eigenvalue
+    % that needs them: those whose pivot is not already the boundary.
+    needDown=pivot<count;
+    needUp=pivot>1;
+    u_rat_down=ones(1,count);
+    u_rat_down(needDown)=spheroidal_continued_fractions(isProlate,c,m,eigenvalues(needDown),n(end))./sqrt(((m-n(end)).*(1+m-n(end)).*(1+2.*n(end)))./((-1+m+n(end)).*(m+n(end)).*(-3+2.*n(end))));
+    u_rat_up=ones(1,count);
+    u_rat_up(needUp)=sqrt(((-2+m-n(1)).*(-1+m-n(1)).*(5+2.*n(1)))./((1+m+n(1)).*(2+m+n(1)).*(1+2.*n(1)))).*neg_spheroidal_continued_fractions(isProlate,c,m,eigenvalues(needUp),-n(1)+2*m);
+
+    % Ratio recursions in each row, every column: up(ii,:) is u_nd/u_nd+2
+    % and down(ii,:) is u_nd/u_nd-2. The coefficients depend only on the row.
     [B,A_up,C_up,A_down,C_down]=ratio_recursion_coefficients(sigma,n,m,c);
     shifted=eigenvalues.'+sigma.*c.^2;
-    
-    u(1,2:end)=u_rat_up;
-    for ii=2:size(u,2)-1
-        u(ii,ii+1:end)=-A_up(ii)./((B(ii)-shifted(ii+1:end))+C_up(ii).*u(ii-1,ii+1:end));
+
+    up=ones(count);
+    up(1,:)=u_rat_up;
+    for ii=2:count-1
+        up(ii,:)=-A_up(ii)./((B(ii)-shifted)+C_up(ii).*up(ii-1,:));
     end
-    
-    u(end,1:end-1)=u_rat_down;
-    for ii=size(u,2)-1:-1:2
-        u(ii,1:ii-1)=C_down(ii)./(-(B(ii)-shifted(1:ii-1))-A_down(ii).*u(ii+1,1:ii-1));
+
+    down=ones(count);
+    down(count,:)=u_rat_down;
+    for ii=count-1:-1:2
+        down(ii,:)=C_down(ii)./(-(B(ii)-shifted)-A_down(ii).*down(ii+1,:));
     end
-    
-    % Chain the ratios outward from the diagonal: down each column below it
-    % and up each column above it. Ones in the other triangle leave the
-    % diagonal value as the first factor.
-    below=tril(true(size(u)));
-    lower=u;
-    lower(~below)=1;
-    lower=cumprod(lower,1);
-    upper=u;
-    upper(below)=1;
-    upper(logical(eye(size(u))))=diag(u);
-    upper=cumprod(upper,1,'reverse');
-    u=upper;
-    u(below)=lower(below);
+
+    % Chain the ratios outward from each pivot. Ratios past the pivot run
+    % the unstable way and are replaced by ones before chaining.
+    degree=(1:count).';
+    up(degree>=pivot)=1;
+    down(degree<=pivot)=1;
+    u=cumprod(up,1,'reverse').*cumprod(down,1);
     
     % % check eigenvectors, one-by-one:
     % for ii=1:size(u,2)

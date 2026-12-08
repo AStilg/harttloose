@@ -74,6 +74,7 @@ end
 
 xi=xi_in(:,1).';
 isOdd=mod(n+abs(m),2);
+requested=n;
 if nargin>=8 && ~isempty(precision)
     [U,r,eigenvalues]=refined_wave_coefficients(isProlate,n,m,c,precision,allvalues);
     c=double(c);
@@ -195,6 +196,47 @@ else
         dRnm_mod(:,xi==0)=0;
     else
         dRnm_mod(:,xi==0)=(1+isOdd)*Rnm(:,xi==0);
+    end
+end
+
+% The series loses digits to cancellation for some modes and radii (low
+% oblate modes at large c, at intermediate xi). Estimate that loss from the
+% sums over absolute values of the same terms, relative to the local size
+% of the oscillating function (from R and its derivative, so that zeros of
+% R do not count as loss), and recompute those entries from the angular
+% quadrature, as spheroidalR2 does with y in place of j.
+if abs(c)>0
+    if isProlate
+        prefactor=abs((xi./xi_arg).^(isOdd));
+        span=xi.*xi_arg.^2;       % xi*(xi^2-1)
+        onFocalSet=xi==1;
+    else
+        prefactor=abs((((xi.^2)+1)./(xi.^2)).^(abs(m)/2));
+        span=xi.*(xi.^2+1);
+        onFocalSet=xi==0;
+    end
+    absU=abs(U);
+    normalisation=abs(spheroidalNormalisation);
+    normalisationError=(absU*abs(besselNormalisation))./normalisation;
+    errR=eps*(prefactor.*(absU*abs(RJs))./normalisation+normalisationError.*abs(Rnm));
+    errD=eps*(prefactor.*(absU*abs(RJs2))./normalisation+normalisationError.*abs(dRnm_mod));
+    scale=abs(c).*span;
+    envelope=hypot(abs(Rnm),abs(dRnm_mod./scale)); % R can be below sqrt(realmin)
+    loss=errR>1e-13*envelope | errD>1e-13*scale.*envelope;
+    % Rows past the requested degree are not refined (see NOTE above).
+    loss=loss & ~onFocalSet & (n(:)<=max(requested));
+    radii=find(any(loss,1));
+    if ~isempty(radii)
+        modes=find(any(loss,2));
+        [Rq,dRq]=spheroidal_radial_quadrature(1,isProlate,U,r,n(:),modes,m,c, ...
+            xi(radii),ceil(max(requested)+abs(c)+15),natural,true,false,false);
+        replace=loss(modes,radii);
+        block=Rnm(modes,radii);
+        block(replace)=Rq(replace);
+        Rnm(modes,radii)=block;
+        block=dRnm_mod(modes,radii);
+        block(replace)=dRq(replace);
+        dRnm_mod(modes,radii)=block;
     end
 end
 

@@ -169,7 +169,7 @@ for ii=1:length(uniq_m)
             %as this part is SLOW, we will only calculate for unique values
             %of xi
             [uxi,~,ic]=unique(xi);
-            [R2nmt,dR2nmt]=spheroidalR2(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,uxi,true,'natural');
+            [R2nmt,dR2nmt]=spheroidalR2(isProlate,nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj),uniq_m(ii),c,uxi,'through-n','natural');
             
             R2nm(find_um(find_parity),:)=R2nmt(indx,ic);
             dR2nm(find_um(find_parity),:)=dR2nmt(indx,ic);

@@ -19,6 +19,19 @@ for prolate=[false,true]
     wronskian=r1(:).*dr2(:)-dr1(:).*r2(:);
     assert(max(abs(wronskian./(radialXi/4)-1)) < 1e-11)
 end
+% Large c, every degree through n. The lowest oblate modes at m=20 have
+% almost no weight in their own degree and peak far above it; near the
+% prolate focal line high degrees stop converging. These once returned
+% wrong R2 for some modes, and wrong eigenvector tails and R1 near the
+% oblate focal disk.
+for test=struct('prolate',{false,true},'m',{20,0},'xi',{[0.02;0.5;2;20],1.02})
+    nThrough=test.m+230;
+    [r1,dr1]=spheroidalR1(test.prolate,nThrough,test.m,200,test.xi,true,'natural');
+    [r2,dr2]=spheroidalR2(test.prolate,nThrough,test.m,200,test.xi,'through-n','natural');
+    k=size(r2,1);
+    wronskian=r1(1:k,:).*dr2-dr1(1:k,:).*r2;
+    assert(max(abs(wronskian./(test.xi.'/200)-1),[],'all') < 1e-9)
+end
 warn_state=false;
 %% test 1/1a
 batchno=1;
