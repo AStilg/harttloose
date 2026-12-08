@@ -1,16 +1,16 @@
-function [u,degree,lambda] = refined_wave_coefficients(isProlate,n,m,c,precision,allDegrees)
+function [u,degree,lambda]=refined_wave_coefficients(isProlate,n,m,c,precision,all_degrees)
 % refined_wave_coefficients - expansion coefficients and eigenvalue of one
 %                             spheroidal mode, refined at high precision and
 %                             returned in double precision.
 %
-% USAGE:
+% usage:
+% [u,degree,lambda]=refined_wave_coefficients(isProlate,n,m,c,precision,all_degrees)
 %
-% [u,degree,lambda]=refined_wave_coefficients(isProlate,n,m,c,precision,allDegrees)
+% u, degree, lambda - those of spheroidal_eigenpair, as doubles.
+% all_degrees       - must be false: refinement evaluates a single mode.
 %
-% u, degree and lambda are those of spheroidal_eigenpair, as doubles.
-% allDegrees must be false: refinement evaluates a single mode. This is the
-% precision option of spheroidalS1, spheroidalR1 and spheroidalR2.
-% Requires Symbolic Math Toolbox.
+% NOTE: this is the precision option of spheroidalS1, spheroidalR1 and
+% spheroidalR2. Requires Symbolic Math Toolbox.
 %
 % You must obtain/distribute a copy of the LICENSE with any derivations of this 
 % file along with the following message.
@@ -20,12 +20,12 @@ function [u,degree,lambda] = refined_wave_coefficients(isProlate,n,m,c,precision
 % This file is part of HARTTloose.
 % The LICENSE can be obtained at: https://github.com/AStilg/harttloose/blob/main/LICENSE
 
-if allDegrees
+if all_degrees
     error('spheroidal_eigenpair:singleMode', ...
         'The precision option evaluates one mode. Use the single-mode field outputs.')
 end
-[lambda,u,degree] = spheroidal_eigenpair(isProlate,n,m,c,precision);
-% The existing Legendre, Bessel and quadrature routines use doubles.
-u = double(u);
-lambda = double(lambda);
+[lambda,u,degree]=spheroidal_eigenpair(isProlate,n,m,c,precision);
+% the existing Legendre, Bessel and quadrature routines use doubles.
+u=double(u);
+lambda=double(lambda);
 end

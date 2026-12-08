@@ -45,7 +45,7 @@ if nargin<5
 end
 validateattributes(absOrders,{'numeric'},{'vector','integer','nonnegative','<=',nmax,'nonempty'});
 absOrders=unique(absOrders(:).');
-if nmaxs(1)~=nmaxs(2) && numel(absOrders)~=nmax+1
+if nmaxs(1)~=nmaxs(2) && length(absOrders)~=nmax+1
     error('Selecting azimuthal orders requires equal PM truncations.');
 end
 

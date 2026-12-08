@@ -77,25 +77,25 @@ refine=nargin>=8 && ~isempty(precision);
 if refine
     [U,r,eigenvalues]=refined_wave_coefficients(isProlate,n,m,c,precision,allvalues || nargout>=4);
     c=double(c);
-    rowDegree=n;
+    row_n=n;
 else
     [U,r,eigenvalues]=spheroidal_u_coefficients(isProlate,isOdd,m,c,N);
-    rowDegree=r;
+    row_n=r;
 end
 % The historical full outputs need every degree for every radius.
-fullTables=nargout>=4;
+fulltables=nargout>=4;
 
-if allvalues || fullTables
-    rows=(1:numel(r)).';
+if allvalues || fulltables
+    rows=(1:length(r)).';
 else
-    rows=find(rowDegree==n);
+    rows=find(row_n==n);
 end
 
 % Every degree d of the angular expansion gives R_n; the quadrature takes
 % the most trustworthy for each row and radius.
 [Rnm,dRnm_mod,Rnm_full,sumz]=spheroidal_radial_quadrature(2,isProlate,U,r, ...
-    rowDegree,rows,m,c,xi,N,natural,nargout>=2,fullTables,nargout>=5,eigenvalues);
-if ~allvalues && numel(rows)>1
+    row_n,rows,m,c,xi,N,natural,nargout>=2,fulltables,nargout>=5,eigenvalues);
+if ~allvalues && length(rows)>1
     Rnm=Rnm(r==n,:);
     dRnm_mod=dRnm_mod(r==n,:);
 end

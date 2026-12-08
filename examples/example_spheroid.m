@@ -93,7 +93,7 @@ xep=xyz2xietaphi(isProlate,c,XYZ);
 mask=(X/ac(1)).^2+(Y/ac(1)).^2+(Z/ac(2)).^2>1;
 outside=mask(:);
 inside=~outside;
-offset=numel(sa);
+offset=length(sa);
 smodes_used=find(any(reshape([sa;sb;spq_pm;scd_pm;spq_pm2;scd_pm2],offset,[])~=0,2));
 [snn,smm]=combined_index(smodes_used-1);
 selected=[smodes_used;offset+smodes_used];
@@ -259,9 +259,9 @@ E_int_pm2=reshape(fields(:,2),[],3);
 clear M_int N_int fields
 
 % Weight the component normal to the spheroid, expressed in spherical coordinates.
-xiUnit=zeros(nnz(inside),3);
-xiUnit(:,1)=1;
-normal=xietaphiv2rtpv(isProlate,c,xiUnit,xep(inside,:));
+xi_unit=zeros(nnz(inside),3);
+xi_unit(:,1)=1;
+normal=xietaphiv2rtpv(isProlate,c,xi_unit,xep(inside,:));
 weight=(k_particle/k_medium)^2-1;
 E_int_pm=E_int_pm+weight*sum(E_int_pm.*normal,2).*normal;
 E_int_pm2=E_int_pm2+weight*sum(E_int_pm2.*normal,2).*normal;

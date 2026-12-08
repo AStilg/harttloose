@@ -50,7 +50,7 @@ if r==2*m+1+sigma
 %     xarg_0=@(k) sgn*c^2/((r-3*sigma+2*k+2).*(r-2+2*k-3*sigma+2));
     xarg_0=@(k) sigma_c.*sgn*c^2/((r+1*sigma+2*k-2).*(r-4+2*k+1*sigma)); %A otherwise for problematic case.
 end
-x=zeros(1,numel(lambda)); % one column per eigenvalue
+x=zeros(1,length(lambda)); % one column per eigenvalue
 
 [F,err]=continued_fractions_helper_neg(xarg,xarg_0,yarg,x,tol);
 F_previous=F(1,:);

@@ -48,7 +48,7 @@ if nd==m+1
 end
 
 
-x=zeros(1,numel(lambda)); % one column per eigenvalue
+x=zeros(1,length(lambda)); % one column per eigenvalue
 
 [F,err]=continued_fractions_helper(xarg,xarg_0,yarg,x,tol);
 F_previous=F(1,:);

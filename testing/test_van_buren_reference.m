@@ -60,14 +60,14 @@ errors.R1_relative=abs(R1./ref.R1-1);
 errors.R2_relative=abs(R2./ref.R2-1);
 usable=ref.digits>=16 & isfinite(envelope1) & isfinite(envelope2) & envelope1>0 & envelope2>0;
 names={'R1','dR1','R2','dR2'};
-for k=1:numel(names)
+for k=1:length(names)
     errors.(names{k})(~usable)=NaN;
 end
 
 key=errors(:,{'prolate','c','m','xi'});
 [cases,~,which]=unique(key,'rows','stable');
 worst=cases;
-for k=1:numel(names)
+for k=1:length(names)
     worst.(names{k})=accumarray(which,errors.(names{k}),[],@(v) max([v;0],[],'omitnan'));
 end
 worst.skipped=accumarray(which,~usable);

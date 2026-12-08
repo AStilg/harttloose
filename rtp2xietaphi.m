@@ -31,77 +31,77 @@ function [xi,eta,phi,xifac,etafac]=rtp2xietaphi(isProlate,conk,r,theta,phi)
 % This file is part of HARTTloose.
 % The LICENSE can be obtained at: https://github.com/AStilg/harttloose/blob/main/LICENSE
 
-if nargin == 3
-    theta = r(:,2);
-    phi = r(:,3);
-    r = r(:,1);
+if nargin==3
+    theta=r(:,2);
+    phi=r(:,3);
+    r=r(:,1);
 end
-if conk == 0
-    conk = 1e-100;
+if conk==0
+    conk=1e-100;
 end
 
-r = r(:);
-theta = theta(:);
-phi = phi(:);
-if isscalar(r) && ~isscalar(theta)
-    r = repmat(r,size(theta));
+r=r(:);
+theta=theta(:);
+phi=phi(:);
+if isscalar(r)&&~isscalar(theta)
+    r=repmat(r,size(theta));
 end
-sinTheta = sin(theta);
-cosTheta = cos(theta);
-sinTheta(theta == pi) = 0;
-cosTheta(theta == pi/2) = 0;
-% Work in units of the larger length before forming transverse distances.
-radius = abs(r);
-scale = max(radius,conk);
-scaledRadius = r./scale;
-scaledFocal = conk./scale;
-rho = scaledRadius.*sinTheta;
-z = scaledRadius.*cosTheta;
+sin_theta=sin(theta);
+cos_theta=cos(theta);
+sin_theta(theta==pi)=0;
+cos_theta(theta==pi/2)=0;
+% work in units of the larger length before forming transverse distances.
+radius=abs(r);
+scale=max(radius,conk);
+scaled_r=r./scale;
+scaled_c=conk./scale;
+rho=scaled_r.*sin_theta;
+z=scaled_r.*cos_theta;
 if isProlate
-    transverse = abs(rho);
-    axial = z;
+    transverse=abs(rho);
+    axial=z;
 else
-    transverse = abs(z);
-    axial = rho;
+    transverse=abs(z);
+    axial=rho;
 end
 
-% In the meridional ellipse let u = sinh(mu), v = sin(nu). Then
-% u*v = transverse/scaledFocal and u^2-v^2 = (r-conk)*(r+conk)/conk^2.
-% Solve for the larger root by addition and recover the smaller by division.
-gap = (abs(radius-conk)./scale).*(1 + min(radius,conk)./scale);
-root = sqrt((gap + hypot(gap,2*scaledFocal.*transverse))/2);
-other = transverse./root;
-other(root == 0) = 0;  % coincident roots at the prolate foci or oblate rim
+% in the meridional ellipse let u = sinh(mu), v = sin(nu). Then
+% u*v = transverse/scaled_c and u^2-v^2 = (r-conk)*(r+conk)/conk^2.
+% solve for the larger root by addition and recover the smaller by division.
+gap=(abs(radius-conk)./scale).*(1+min(radius,conk)./scale);
+root=sqrt((gap+hypot(gap,2*scaled_c.*transverse))/2);
+other=transverse./root;
+other(root==0)=0;  % coincident roots at the prolate foci or oblate rim
 
-scaledU = root;
-v = other;
-inside = radius < conk;
-scaledU(inside) = other(inside);
-v(inside) = root(inside);
-scaledCosh = hypot(scaledFocal,scaledU);
-u = scaledU./scaledFocal;
-coshMu = max(1,scaledCosh./scaledFocal);
-cosNu = max(-1,min(1,axial./scaledCosh));
+scaled_u=root;
+v=other;
+inside=radius<conk;
+scaled_u(inside)=other(inside);
+v(inside)=root(inside);
+scaled_cosh=hypot(scaled_c,scaled_u);
+u=scaled_u./scaled_c;
+cosh_mu=max(1,scaled_cosh./scaled_c);
+cos_nu=max(-1,min(1,axial./scaled_cosh));
 
 if isProlate
-    xi = coshMu;
-    eta = cosNu;
-    outerAxis = rho == 0 & radius >= conk;
-    eta(outerAxis) = sign(z(outerAxis));
-    xifac = u;
-    etafac = v;
+    xi=cosh_mu;
+    eta=cos_nu;
+    outer_axis=rho==0 & radius>=conk;
+    eta(outer_axis)=sign(z(outer_axis));
+    xifac=u;
+    etafac=v;
 else
-    xi = u;
-    eta = min(1,v);
-    eta(rho == 0) = 1;
-    eta(z < 0) = -eta(z < 0);  % choose the upper face at z == 0
-    xifac = coshMu;
-    etafac = cosNu;
+    xi=u;
+    eta=min(1,v);
+    eta(rho==0)=1;
+    eta(z<0)=-eta(z<0);  % choose the upper face at z == 0
+    xifac=cosh_mu;
+    etafac=cos_nu;
 end
 
-if nargout == 1
-    xi = [xi,eta,phi,xifac,etafac];
-elseif nargout == 2
-    xi = [xi,eta,phi];
-    eta = [xifac,etafac];
+if nargout==1
+    xi=[xi,eta,phi,xifac,etafac];
+elseif nargout==2
+    xi=[xi,eta,phi];
+    eta=[xifac,etafac];
 end

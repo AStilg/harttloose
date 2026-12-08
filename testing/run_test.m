@@ -7,17 +7,17 @@ addpath ../ ../provided/ ./needed/
 
 test_spherical_transforms
 % The normalized degree-one function stays nonzero one ulp inside each pole.
-poleX=[-1+eps/2,1-eps/2];
-p11=legendrecol(1,poleX,1,1);
-assert(all(abs(p11./sqrt((1-poleX).*(1+poleX))-sqrt(3/(8*pi))) < eps))
+pole_x=[-1+eps/2,1-eps/2];
+p11=legendrecol(1,pole_x,1,1);
+assert(all(abs(p11./sqrt((1-pole_x).*(1+pole_x))-sqrt(3/(8*pi))) < eps))
 % Wronskian of the two radial solutions, including the modified derivatives.
 % Use enough radii to cross a quadrature batch boundary.
-radialXi=linspace(1.1,2.8,261).';
+radial_xi=linspace(1.1,2.8,261).';
 for prolate=[false,true]
-    [r1,dr1]=spheroidalR1(prolate,7,1,4,radialXi,false);
-    [r2,dr2]=spheroidalR2(prolate,7,1,4,radialXi,false);
+    [r1,dr1]=spheroidalR1(prolate,7,1,4,radial_xi,false);
+    [r2,dr2]=spheroidalR2(prolate,7,1,4,radial_xi,false);
     wronskian=r1(:).*dr2(:)-dr1(:).*r2(:);
-    assert(max(abs(wronskian./(radialXi/4)-1)) < 1e-11)
+    assert(max(abs(wronskian./(radial_xi/4)-1)) < 1e-11)
 end
 % Large c, every degree through n. The lowest oblate modes at m=20 have
 % almost no weight in their own degree and peak far above it; near the

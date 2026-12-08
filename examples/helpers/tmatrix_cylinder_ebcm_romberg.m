@@ -157,9 +157,9 @@ Q=sparse(2*lci,2*lci);
 RgQ=Q;
 T=Q;
 R=Q;
-for k=1:numel(orders)
+for k=1:length(orders)
     rows=find(m==orders(k));
-    count=numel(rows);
+    count=length(rows);
     dest=[active(rows);active(rows)+lci];
     % Rotation fixes m. Reflection fixes degree parity within each
     % polarization and reverses it across polarizations.
@@ -193,7 +193,7 @@ for k=1:numel(orders)
     end
     Q(dest,dest)=conj(1i*q/2/pi);
     RgQ(dest,dest)=conj(1i*rgq/2/pi);
-    for col=1:numel(dest)
+    for col=1:length(dest)
         block=dest(mask(:,col));
         % Retain the original tall least-squares rank threshold.
         if nargout>=2

@@ -106,11 +106,11 @@ amplification=1./xieta2_f;
 if isProlate
     amplification=max(amplification,1./xi_f);
 end
-sphericalPoints=find(amplification>1e2);
+spherical_points=find(amplification>1e2);
 if c==0
-    sphericalPoints=[];
+    spherical_points=[];
 end
-sphericalWeights=cell(1,length(m));
+spherical_weights=cell(1,length(m));
 
 % determine what's needed.
 % find unique abs(m)...
@@ -147,14 +147,14 @@ for ii=1:length(uniq_m)
         eigenvalues(find_um(find_parity))=eigenvaluest(indx);
         Norm(find_um(find_parity))=Normt(indx);
 
-        if ~isempty(sphericalPoints)
+        if ~isempty(spherical_points)
             % Spheroidal mode n is sum_r i^(r-n) U(n,r) times the spherical
             % mode r, with U the coefficients spheroidalS1 uses.
             [Ut,rt]=spheroidal_u_coefficients(isProlate,parities_for_m(jj),uniq_m(ii),c,ceil(nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj)+abs(c)+15));
             for kk=1:length(indx)
                 weights=(1i).^(rt.'-n(find_um(find_parity(kk)))).*Ut(indx(kk),:);
                 keep=rt.'>0 & abs(weights)>1e-18*max(abs(weights));
-                sphericalWeights{find_um(find_parity(kk))}=[rt(keep),weights(keep).'];
+                spherical_weights{find_um(find_parity(kk))}=[rt(keep),weights(keep).'];
             end
         end
         
@@ -172,10 +172,10 @@ for ii=1:length(uniq_m)
             % Only degrees through nmax are used, so ask the quadrature
             % behind spheroidalR2 for those rows alone rather than all of
             % them (spheroidalR2(...,true,'natural') with the same N).
-            nThrough=nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj);
-            N2=ceil(nThrough+abs(double(c))+15);
+            n_through=nmax+mod(nmax+uniq_m(ii),2)+parities_for_m(jj);
+            N2=ceil(n_through+abs(double(c))+15);
             [U2,r2,lambda2]=spheroidal_u_coefficients(isProlate,parities_for_m(jj),uniq_m(ii),c,N2);
-            [R2nmt,dR2nmt]=spheroidal_radial_quadrature(2,isProlate,U2,r2,r2,find(r2<=nThrough), ...
+            [R2nmt,dR2nmt]=spheroidal_radial_quadrature(2,isProlate,U2,r2,r2,find(r2<=n_through), ...
                 uniq_m(ii),c,uxi(:).',N2,true,true,false,false,lambda2);
             
             R2nm(find_um(find_parity),:)=R2nmt(indx,ic);
@@ -232,11 +232,11 @@ end
 % Every field is linear in (R,D): build the regular part and the R2 part
 % once and combine them.
 [Mreg,Nreg]=vwf_fields(R1nm,dR1nm,geometry,phase,phase);
-if ~isempty(sphericalPoints)
-    [Mreg,Nreg]=regular_spherical(isProlate,c,n,m,sphericalWeights, ...
-        xi(sphericalPoints),eta(sphericalPoints),phi(sphericalPoints), ...
-        xi_f(sphericalPoints),eta_f(sphericalPoints),xieta2_f(sphericalPoints), ...
-        amplification(sphericalPoints),sphericalPoints,Mreg,Nreg);
+if ~isempty(spherical_points)
+    [Mreg,Nreg]=regular_spherical(isProlate,c,n,m,spherical_weights, ...
+        xi(spherical_points),eta(spherical_points),phi(spherical_points), ...
+        xi_f(spherical_points),eta_f(spherical_points),xieta2_f(spherical_points), ...
+        amplification(spherical_points),spherical_points,Mreg,Nreg);
 end
 if htype~=3
     [Mout,Nout]=vwf_fields(R2nm,dR2nm,geometry,phase,phase);
@@ -281,8 +281,8 @@ function [M,N]=regular_spherical(isProlate,c,n,m,weights,xi,eta,phi,xi_f,eta_f,x
 sigma=2*isProlate-1;
 xi=xi(:); eta=eta(:); phi=phi(:); xi_f=xi_f(:); eta_f=eta_f(:);
 xieta2_f=xieta2_f(:); amplification=amplification(:).';
-np=numel(xi);
-modes=numel(n);
+np=length(xi);
+modes=length(n);
 
 % Spherical coordinates (radius in units of c/k) and the rotation from
 % (r,theta) to (xi,eta) components, all as products of positive factors.
