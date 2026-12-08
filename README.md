@@ -2,7 +2,9 @@
 Whilst this work is under review for publication, it will be released under a AGPLv3.0 LICENSE (SEE LICENSE FILE).
 
 ## Getting started
-HARTTloose is a package free repository of the HARTT functions. There is no installation for this software. This repository contains all of the needed files to produce the results showcased in **INSERT ARTICLE HERE**.
+HARTTloose is a package free repository of the HARTT functions. There is no installation for this software. This repository contains all of the needed files to produce the results showcased in:
+
+* A. B. Stilgoe, T. A. Nieminen and H. Rubinsztein-Dunlop (2025). “Computational toolbox for scattering of focused light from flattened or elongated particles using spheroidal wavefunctions.” Journal of Quantitative Spectroscopy and Radiative Transfer, 331, 109267. https://doi.org/10.1016/j.jqsrt.2024.109267
 
 To run an example, simply enter the ``examples`` directory and run one of the examples, it will automatically add any paths you need to successfully run the code.
 
